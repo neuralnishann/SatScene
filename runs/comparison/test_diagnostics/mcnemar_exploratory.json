@@ -1,0 +1,29 @@
+[
+  {
+    "model_a": "convnextv2_tiny",
+    "model_b": "swinv2_tiny_window8",
+    "a_only_correct": 10,
+    "b_only_correct": 2,
+    "discordant": 12,
+    "p_value": 0.03857421875,
+    "evidence_note": "descriptive only: supplied test split was previously inspected"
+  },
+  {
+    "model_a": "convnextv2_tiny",
+    "model_b": "dinov2_vit_small",
+    "a_only_correct": 8,
+    "b_only_correct": 0,
+    "discordant": 8,
+    "p_value": 0.0078125,
+    "evidence_note": "descriptive only: supplied test split was previously inspected"
+  },
+  {
+    "model_a": "swinv2_tiny_window8",
+    "model_b": "dinov2_vit_small",
+    "a_only_correct": 6,
+    "b_only_correct": 6,
+    "discordant": 12,
+    "p_value": 1.0,
+    "evidence_note": "descriptive only: supplied test split was previously inspected"
+  }
+]

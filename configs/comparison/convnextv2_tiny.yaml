@@ -1,0 +1,34 @@
+seed: 42
+data:
+  root: data/Remote Sensing Data.v2i.yolov8
+  img_size: 224
+  val_split: valid
+  augmentation:
+    horizontal_flip_p: 0.5
+    vertical_flip_p: 0.5
+    rotate90_p: 0.5
+    color_jitter_p: 0.3      # Increased to introduce lighting variations
+    blur_p: 0.2               # Added blur robustness
+model:
+  name: convnextv2_tiny.fcmae_ft_in1k
+  pretrained: true
+train:
+  epochs: 25
+  batch_size: 16
+  num_workers: 2
+  class_weighted_loss: false
+  balanced_sampling: true
+  loss: cross_entropy
+  label_smoothing: 0.05
+  selection_metric: val_macro_f1
+  early_stopping_min_delta: 0.002
+  early_stopping:             # Nested block: the only form both trainers read
+    enabled: true
+    patience: 4               # Stops training when validation metrics stall past the peak
+optim:
+  backbone_lr: 5.0e-5
+  head_lr: 5.0e-5
+  weight_decay: 1.0e-2        # Regularises the small 700-image training set
+  warmup_epochs: 3            # Smooths out early epoch volatility (read from optim:)
+output:
+  dir: runs/convnextv2_tiny

@@ -1,17 +1,23 @@
-# Historical notebook results
+# Historical results archive
 
-`training_log.json` is a manual transcription of the saved cell outputs from
-`notebooks/GIS_project_original.ipynb` (Colab/GPU). It records an older
-`convnext_tiny.fb_in22k_ft_in1k` run with batch size 32 and 224-pixel input. The
-run was unseeded, and its training metrics were measured with augmentation enabled.
-It is retained as provenance, not as the final three-model comparison or as a
-reproducible run record.
+This directory is reserved for historical experiments that are not part of the current
+three-model comparison. The archived ConvNeXt-Tiny run is organized by artifact type:
 
-- `training_log.json`: epoch metrics and the recorded train-class distribution.
-- `figures/training_curves.png`: plot generated from that history.
-- `figures/class_distribution.png`: class-count visualization associated with the
-  notebook data inspection.
+```text
+legacy/convnext_tiny/
+└── training/
+    ├── history.json
+    └── figures/
+        ├── class_distribution.png
+        └── training_curves.png
+```
 
-The results from the later, saved three-model comparison are in `../runs/` and are
-summarized in [`../runs/README.md`](../runs/README.md). Do not combine metrics from
-these separate runs into a single ranking.
+The log is a manual transcription of saved cell outputs from the original
+`notebooks/GIS_project_original.ipynb` Colab/GPU run. It records an older
+`convnext_tiny.fb_in22k_ft_in1k` experiment with batch size 32 and 224-pixel input.
+It was unseeded, and training metrics were measured with augmentation enabled. The
+figures are regenerated with `python -m scripts.figures.make_figures`.
+
+Current model-comparison runs are under [`../runs/`](../runs/), with each run split into
+`training/`, `validation/`, and `test/` artifacts. These historical and current runs
+must not be combined into a single ranking.

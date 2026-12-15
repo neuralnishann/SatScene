@@ -1,0 +1,1517 @@
+"""SatScene Studio: the FastAPI backend for the modern web application.
+
+Serves the single-page frontend (``webapp/static``) and a JSON API that
+exposes the whole SatScene engine to the browser:
+
+* ``POST /api/classify``      — image upload → scene classification (agent
+                                report optional) → persisted to the geo DB
+* ``POST /api/analyze_aoi``   — GeoTIFF upload or bbox+fetch → tiled
+                                classification with preview overlay
+* ``POST /api/geocode_place`` — place name → selectable global coordinates
+* ``POST /api/compare_aoi``   — aligned date pair → per-class change screening
+* ``POST /api/detect``        — image upload → fine-tuned YOLO scene detection
+* ``POST /api/chat``          — multi-turn agent chat with tools (local Qwen)
+* ``POST /api/agent_report``  — full agentic report for a session
+* ``GET  /api/dashboard``     — KPIs, run registry, geo-DB statistics
+* ``GET  /api/sessions/{id}/geojson`` — predictions as GeoJSON
+
+Stateless HTTP layer over :mod:`satscene.engine`, :mod:`satscene.geo`,
+:mod:`satscene.detection`, :mod:`satscene.agentic`, :mod:`satscene.geodb`,
+and :mod:`satscene.registry`; heavy resources are cached per-process.
+"""
+from __future__ import annotations
+
+import csv
+import json
+import platform
+import shutil
+import threading
+import time
+import urllib.parse
+import uuid
+from pathlib import Path
+from typing import Any, Iterator, Literal
+
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from satscene.agentic import (
+    AnalysisToolkit,
+    ChatSession,
+    MlxWorker,
+    load_local_config,
+    model_status,
+)
+from satscene.detection import SceneDetector, detector_status, load_detector
+from satscene.engine import ScenePredictor, reports_to_csv
+from satscene.geodb import GeoDatabase
+from satscene.housekeeping import (
+    STUDIO_KEEP_AOI_RUNS,
+    STUDIO_KEEP_EXPORTS,
+    STUDIO_MAX_AGE_DAYS,
+    clear_studio_cache,
+    prune_studio,
+    studio_usage,
+)
+from satscene.registry import auto_select_run, list_models
+from satscene.labels import collect_split
+
+ROOT = Path(__file__).resolve().parents[2]
+WORK_DIR = ROOT / "runs" / "studio"
+STATIC_DIR = Path(__file__).resolve().parent.parent / "webapp" / "static"
+DB_PATH = ROOT / "runs" / "geo.duckdb"
+
+app = FastAPI(title="SatScene Studio", version="0.3.0")
+app.add_middleware(
+    TrustedHostMiddleware,
+    allowed_hosts=["localhost", "127.0.0.1"],
+)
+_cache: dict[str, Any] = {}
+
+
+class TileCorrection(BaseModel):
+    tile_col: int
+    tile_row: int
+    action: Literal["accept", "correct", "reject"]
+    true_class: str | None = None
+    note: str | None = None
+
+
+class TileImageRequest(BaseModel):
+    col: int
+    row: int
+
+
+class PlaceSearchRequest(BaseModel):
+    query: str
+
+
+# One persistent thread owns every MLX operation (loads, chat, vision,
+# reports); see MlxWorker for why (MLX GPU streams are thread-local).
+_agent_worker = MlxWorker(name="mlx-studio")
+
+
+@app.on_event("startup")
+def _warmup() -> None:
+    """Load heavy models in the background so first requests are fast."""
+    import threading
+
+    try:
+        cleanup = prune_studio(WORK_DIR)
+        if cleanup["deleted_files"]:
+            print(
+                "[storage] Retention removed "
+                f"{cleanup['deleted_files']} Studio files "
+                f"({cleanup['freed_mb']} MB)."
+            )
+    except OSError as error:
+        print(f"[storage] Automatic cleanup failed: {error}")
+
+    def _load():
+        try:
+            _predictor(_resolve_run("auto"))
+        except Exception as error:
+            print(f"[warmup] predictor unavailable: {error}")
+        try:
+            _local_runner()
+            print("[warmup] agent model ready")
+        except Exception as error:
+            print(f"[warmup] agent unavailable: {error}")
+        try:
+            _detector("scene")
+        except Exception as error:
+            print(f"[warmup] scene detector unavailable: {error}")
+
+    threading.Thread(target=_load, daemon=True).start()
+
+
+def _predictor(run_name: str) -> ScenePredictor:
+    key = f"predictor:{run_name}"
+    if key not in _cache:
+        _cache[key] = ScenePredictor(run_name)
+    return _cache[key]
+
+
+_detector_lock = threading.Lock()
+
+
+def _detector(kind: str) -> SceneDetector:
+    key = f"detector:{kind}"
+    if key not in _cache:
+        _cache[key] = load_detector(kind)
+    return _cache[key]
+
+
+def _db() -> GeoDatabase:
+    key = "geodb"
+    if key not in _cache:
+        try:
+            _cache[key] = GeoDatabase(DB_PATH)
+        except Exception as error:
+            if "lock" not in str(error).lower():
+                raise
+            try:
+                _cache[key] = GeoDatabase(DB_PATH, read_only=True)
+            except Exception:
+                # When another Studio process owns the shared DuckDB lock,
+                # keep this process usable with an isolated in-memory store.
+                _cache[key] = GeoDatabase(":memory:")
+    return _cache[key]
+
+
+def _save_upload(upload: UploadFile, suffix: str | None = None) -> Path:
+    destination = WORK_DIR / "uploads"
+    destination.mkdir(parents=True, exist_ok=True)
+    safe_name = Path(upload.filename or "upload").name
+    suffix = suffix or Path(safe_name).suffix or ".bin"
+    path = destination / f"{time.time_ns()}_{safe_name}"
+    path = path.with_suffix(suffix)
+    path.write_bytes(upload.file.read())
+    return path
+
+
+def _prepare_classification_image(path: Path) -> Path:
+    """Convert supported raster uploads to RGB PNG for the OpenCV predictor."""
+    from PIL import Image, ImageOps, UnidentifiedImageError
+
+    try:
+        with Image.open(path) as source:
+            if getattr(source, "n_frames", 1) > 1:
+                source.seek(0)
+            image = ImageOps.exif_transpose(source).convert("RGB")
+    except (Image.DecompressionBombError, UnidentifiedImageError, OSError) as error:
+        raise HTTPException(
+            422, f"Could not read {path.name} as a supported raster image: {error}"
+        ) from error
+
+    normalized_path = path.with_name(f"{path.stem}_classification.png")
+    image.save(normalized_path, format="PNG")
+    return normalized_path
+
+
+# --------------------------------------------------------------------- meta
+@app.get("/api/runs")
+def api_runs() -> dict[str, Any]:
+    try:
+        record, reason = auto_select_run("runs")
+    except FileNotFoundError:
+        record, reason = None, None
+    return {
+        "runs": list_models("runs"),
+        "auto": {"name": record["name"], "reason": reason} if record else None,
+        "detector": detector_status(),
+        "agent": model_status(load_local_config()),
+        "database": _db().stats(),
+    }
+
+
+@app.get("/api/runs/{run_name}/diagnostics")
+def api_run_diagnostics(run_name: str) -> dict[str, Any]:
+    """Return recorded validation diagnostics and training history for a run."""
+    records = {record["name"]: record for record in list_models(ROOT / "runs")
+               if "error" not in record}
+    record = records.get(run_name)
+    if record is None:
+        raise HTTPException(404, f"Unknown model run: {run_name}")
+    run_dir = (ROOT / "runs" / run_name).resolve()
+    if (ROOT / "runs").resolve() not in run_dir.parents:
+        raise HTTPException(404, f"Unknown model run: {run_name}")
+
+    history_path = run_dir / "training" / "history.json"
+    history_data = None
+    if history_path.is_file():
+        try:
+            with history_path.open(encoding="utf-8") as file:
+                history_data = json.load(file)
+        except (OSError, json.JSONDecodeError) as error:
+            raise HTTPException(
+                500, f"Could not read training history for {run_name}: {error}") from error
+        if not isinstance(history_data, dict):
+            raise HTTPException(500, f"Invalid training history for {run_name}")
+
+    def read_csv(path: Path) -> list[dict[str, str]]:
+        if not path.is_file():
+            return []
+        try:
+            with path.open(newline="", encoding="utf-8") as file:
+                return list(csv.DictReader(file))
+        except OSError as error:
+            raise HTTPException(500, f"Could not read {path.name}: {error}") from error
+
+    per_class = read_csv(run_dir / "validation" / "per_class_metrics.csv")
+    confusion_path = run_dir / "validation" / "confusion_normalized.csv"
+    confusion_classes: list[str] = []
+    confusion_rows: list[list[float]] = []
+    if confusion_path.is_file():
+        try:
+            with confusion_path.open(newline="", encoding="utf-8") as file:
+                rows = list(csv.reader(file))
+        except OSError as error:
+            raise HTTPException(
+                500, f"Could not read {confusion_path.name}: {error}") from error
+        if rows:
+            confusion_classes = rows[0]
+            try:
+                confusion_rows = [[float(value) for value in row]
+                                  for row in rows[1:]]
+            except ValueError as error:
+                raise HTTPException(
+                    500, f"Invalid values in {confusion_path.name}") from error
+            if (len(confusion_rows) != len(confusion_classes)
+                    or any(len(row) != len(confusion_classes)
+                           for row in confusion_rows)):
+                raise HTTPException(
+                    500, f"Invalid matrix dimensions in {confusion_path.name}")
+
+    history = history_data.get("history", []) if history_data else []
+    if (not isinstance(history, list)
+            or any(not isinstance(epoch, dict) for epoch in history)):
+        raise HTTPException(500, f"Invalid training history for {run_name}")
+    return {
+        "run": {key: record.get(key) for key in (
+            "name", "model_name", "img_size", "class_names", "config", "validation")},
+        "training": {
+            "available": history_data is not None,
+            "history": history,
+            "best_epoch": history_data.get("best_epoch") if history_data else None,
+            "epochs_completed": (history_data.get("epochs_completed")
+                                if history_data else None),
+        },
+        "per_class": per_class,
+        "confusion": {
+            "available": bool(confusion_rows),
+            "classes": confusion_classes,
+            "rows": confusion_rows,
+        },
+    }
+
+
+@app.get("/api/agent/status")
+def api_agent_status() -> dict[str, Any]:
+    """Connection state of the on-device agent and what it is looking at."""
+    runner = _cache.get("local_runner")
+    active = _cache.get("active_session") or _last_session_summary()
+    labeled = bool(active and any(row.get("true_class")
+                                  for row in active.get("tile_rows", [])))
+    return {
+        "agent_loaded": runner is not None,
+        "multimodal": bool(runner and runner.model_type == "vlm"),
+        "model_type": runner.model_type if runner else None,
+        "model_name": Path(str(load_local_config().get("model_path"))).name,
+        "busy": _agent_worker.busy,
+        "context": ({"tiles": active.get("tiles"), "run": active.get("run"),
+                     "source": active.get("raster"), "labeled": labeled,
+                     "change_available": bool(_cache.get("active_change"))}
+                    if active else None),
+        "classifier_loaded": any(key.startswith("predictor:") for key in _cache),
+        "detectors_loaded": (
+            ["scene"] if "detector:scene" in _cache else []),
+    }
+
+
+@app.get("/api/dashboard")
+def api_dashboard() -> dict[str, Any]:
+    db = _db()
+    runs = [record for record in list_models("runs")
+            if "error" not in record and record.get("validation")]
+    return {
+        "kpis": {
+            "runs": len(runs),
+            "predictions": db.stats()["predictions"],
+            "sessions": db.stats()["sessions"],
+            "corrections": db.stats()["corrections"],
+            "database_spatial": db.spatial_enabled,
+        },
+        "runs": [
+            {"name": record["name"], "model": record["model_name"],
+             "img_size": record["img_size"],
+             "macro_f1": record["validation"].get("macro_f1"),
+             "accuracy": record["validation"].get("accuracy"),
+             "balanced": record["validation"].get("balanced_accuracy")}
+            for record in runs
+        ],
+        "sessions": db.sessions(limit=8),
+        "class_counts": db.class_counts(),
+    }
+
+
+@app.get("/api/sessions/{session_id}/geojson")
+def api_session_geojson(session_id: int) -> dict[str, Any]:
+    """Export saved tile-centre predictions as RFC 7946 GeoJSON points."""
+    try:
+        session = _db().session_summary(session_id)
+    except ValueError as error:
+        raise HTTPException(404, str(error)) from error
+    summary = session["summary"]
+    crs = summary.get("crs")
+    tile_rows = summary.get("tile_rows") or []
+    if not crs or not tile_rows:
+        raise HTTPException(422, "This session has no georeferenced tile predictions.")
+    if any("center_x" not in row or "center_y" not in row for row in tile_rows):
+        raise HTTPException(422, "This session is missing tile coordinates.")
+    xs = [float(row["center_x"]) for row in tile_rows]
+    ys = [float(row["center_y"]) for row in tile_rows]
+    if str(crs).upper() != "EPSG:4326":
+        try:
+            from rasterio.errors import CRSError
+            from rasterio.warp import transform
+            xs, ys = transform(str(crs), "EPSG:4326", xs, ys)
+        except (ValueError, RuntimeError, CRSError) as error:
+            raise HTTPException(
+                422, f"Could not convert session coordinates to EPSG:4326: {error}") from error
+    features = [{
+        "type": "Feature",
+        "geometry": {"type": "Point", "coordinates": [lon, lat]},
+        "properties": {
+            "tile_col": int(row["col"]),
+            "tile_row": int(row["row"]),
+            "predicted_class": row["predicted_class"],
+            "confidence": round(float(row["confidence"]), 4),
+            "low_confidence": bool(row.get("low_confidence")),
+        },
+    } for row, lon, lat in zip(tile_rows, xs, ys)]
+    return {"type": "FeatureCollection", "features": features}
+
+
+@app.post("/api/sessions/{session_id}/corrections")
+def api_correct_tile(session_id: int, correction: TileCorrection) -> dict[str, Any]:
+    """Persist an analyst accept/correct/reject action for a saved tile."""
+    db = _db()
+    try:
+        session = db.session_summary(session_id)
+    except ValueError as error:
+        raise HTTPException(404, str(error)) from error
+    prediction = db.prediction_for_tile(
+        session_id, correction.tile_col, correction.tile_row)
+    if prediction is None:
+        raise HTTPException(404, "No saved prediction exists for this tile.")
+    if correction.action == "correct":
+        class_names = session["summary"].get("class_names") or []
+        if correction.true_class not in class_names:
+            raise HTTPException(
+                422, "A correction must name one of this model's known classes.")
+    elif correction.true_class is not None:
+        raise HTTPException(
+            422, "true_class is only accepted when action is 'correct'.")
+    correction_id = db.add_correction(
+        prediction["id"], correction.action,
+        correction.true_class, (correction.note or "")[:500] or None)
+    return {
+        "correction_id": correction_id,
+        "action": correction.action,
+        "predicted_class": prediction["predicted_class"],
+        "true_class": correction.true_class,
+    }
+
+
+# --------------------------------------------------------------- classify
+_predictor_lock = threading.Lock()
+_EVAL_BATCH = 16
+_SPLITS = ("train", "valid", "test")
+_DATASET_ROOT = ROOT / "data" / "Remote Sensing Data.v2i.yolov8"
+_STREAM_HEADERS = {
+    "Cache-Control": "no-cache, no-transform",
+    "Connection": "keep-alive",
+    "X-Accel-Buffering": "no",
+}
+
+
+def _predict_batch(predictor: ScenePredictor, paths: list[str]) -> list[dict[str, Any]]:
+    """Inference under one lock: the predictor is shared by all requests."""
+    with _predictor_lock:
+        return predictor.predict_batch(paths)
+
+
+def _context_row(index: int, report: dict[str, Any],
+                 true_class: str | None = None) -> dict[str, Any]:
+    """One classified item in the row schema the agent's tools read."""
+    row: dict[str, Any] = {
+        "col": index, "row": 0,
+        "image": Path(report["image"]).name,
+        "predicted_class": report["predicted_class"],
+        "confidence": report["confidence"],
+        "low_confidence": report["low_confidence"],
+        "top_k": report.get("top_k"),
+    }
+    if true_class:
+        row["true_class"] = true_class
+    return row
+
+
+def _session_summary(run_name: str, model_name: str, rows: list[dict[str, Any]],
+                     label: str) -> dict[str, Any]:
+    """Session summary in the schema the agent's tools read."""
+    per_class: dict[str, int] = {}
+    for row in rows:
+        name = row["predicted_class"]
+        per_class[name] = per_class.get(name, 0) + 1
+    return {"run": run_name, "model_name": model_name, "raster": label,
+            "crs": None, "tiles": len(rows), "per_class": per_class,
+            "tile_rows": rows}
+
+
+def _remember_batch(batch_id: str, run_name: str, model_name: str,
+                    rows: list[dict[str, Any]], label: str) -> None:
+    """Make a classification the analysis the agent answers about.
+
+    The live UI sends images one at a time so results can appear as they
+    are classified; ``batch_id`` ties those requests back into one
+    analysis, so the agent's context grows with the gallery on screen.
+    """
+    _cache.pop("active_change", None)
+    if not batch_id:
+        _cache["active_session"] = _session_summary(
+            run_name, model_name, rows, label)
+        return
+    batches = _cache.setdefault("batches", {})
+    if batch_id not in batches and len(batches) >= 4:
+        batches.pop(next(iter(batches)))  # bound memory: oldest batch first
+    batches[batch_id] = batches.get(batch_id, []) + rows
+    _cache["active_session"] = _session_summary(
+        run_name, model_name, batches[batch_id], f"live classification ({label})")
+
+
+def _evaluation_metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Accuracy of the labeled items of an evaluation."""
+    per_class: dict[str, list[int]] = {}
+    confusions: dict[str, int] = {}
+    for row in rows:
+        truth = row.get("true_class")
+        if not truth:
+            continue
+        bucket = per_class.setdefault(str(truth), [0, 0])
+        bucket[1] += 1
+        if row["predicted_class"] == truth:
+            bucket[0] += 1
+        else:
+            pair = f"{truth} -> {row['predicted_class']}"
+            confusions[pair] = confusions.get(pair, 0) + 1
+    labeled = sum(bucket[1] for bucket in per_class.values())
+    correct = sum(bucket[0] for bucket in per_class.values())
+    return {
+        "n": labeled, "correct": correct,
+        "accuracy": correct / labeled if labeled else None,
+        "per_class": {
+            name: {"correct": bucket[0], "total": bucket[1],
+                   "accuracy": bucket[0] / bucket[1]}
+            for name, bucket in sorted(per_class.items(),
+                                       key=lambda kv: kv[1][0] / kv[1][1])
+        },
+        "confusions": [
+            {"true": pair.split(" -> ")[0], "predicted_as": pair.split(" -> ")[1],
+             "count": count}
+            for pair, count in sorted(confusions.items(), key=lambda kv: -kv[1])
+        ],
+        "flagged": sum(bool(row.get("low_confidence")) for row in rows),
+        "mean_confidence": (sum(row["confidence"] for row in rows) / len(rows)
+                            if rows else None),
+    }
+
+
+def _write_eval_csv(path: Path, rows: list[dict[str, Any]]) -> None:
+    import csv
+
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["image", "true_class", "predicted_class",
+                         "confidence", "flagged", "correct"])
+        for row in rows:
+            writer.writerow([
+                row["image"], row.get("true_class", ""), row["predicted_class"],
+                f"{row['confidence']:.4f}", bool(row.get("low_confidence")),
+                row.get("true_class", "") == row["predicted_class"]
+                if row.get("true_class") else "",
+            ])
+
+
+def _split_paths(split: str, limit: int | None) -> tuple[list[Any], list[int]]:
+    """Image paths and class ids of a labeled dataset split."""
+    if split not in _SPLITS:
+        raise HTTPException(400, "split must be train, valid, or test")
+    if not _DATASET_ROOT.is_dir():
+        raise HTTPException(404, "The built-in dataset directory is not available")
+    index = collect_split(str(_DATASET_ROOT), split)
+    if not index.paths:
+        raise HTTPException(404, f"No labeled images found in split {split}")
+    paths = index.paths[:limit] if limit and limit > 0 else index.paths
+    return list(paths), list(index.labels[:len(paths)])
+
+
+@app.post("/api/classify")
+def api_classify(
+    files: list[UploadFile] = File(...),
+    run: str = Form("auto"),
+    agent_report: bool = Form(False),
+    persist: bool = Form(True),
+    batch_id: str = Form(""),
+) -> Any:
+    """Classify uploaded images with the selected (or auto) model.
+
+    ``persist`` stores the batch as one geo-DB session and writes a CSV.
+    The live UI instead sends images one at a time with ``persist=false``
+    and a shared ``batch_id``, so each result is shown the moment it is
+    ready and the agent's context follows the growing batch.
+    """
+    run_name = _resolve_run(run)
+    predictor = _predictor(run_name)
+    paths = [_save_upload(file) for file in files]
+    normalized_paths: list[Path] = []
+    try:
+        for path in paths:
+            normalized_paths.append(_prepare_classification_image(path))
+        reports = _predict_batch(predictor, [str(path) for path in normalized_paths])
+    finally:
+        for path in normalized_paths:
+            path.unlink(missing_ok=True)
+    for path, report in zip(paths, reports):
+        report["image"] = str(path)
+    rows = [_context_row(index, report) for index, report in enumerate(reports)]
+    _remember_batch(batch_id, run_name, predictor.record["model_name"], rows,
+                    f"{len(paths)} uploaded image(s)")
+
+    session_id = None
+    csv_url = None
+    if persist:
+        csv_path = WORK_DIR / f"classify_{int(time.time() * 1000)}.csv"
+        reports_to_csv(reports, csv_path)
+        prune_studio(WORK_DIR, protect=[csv_path])
+        csv_url = f"/api/download_output?name={csv_path.name}"
+        session_id = _db().save_session(_session_summary(
+            run_name, predictor.record["model_name"], rows,
+            f"batch upload ({len(paths)} images)"))
+    return JSONResponse({
+        "run": run_name,
+        "model_name": predictor.record["model_name"],
+        "temperature": predictor.temperature,
+        "reports": reports,
+        "image_names": [path.name for path in paths],
+        "image_refs": [f"upload:{path.name}" for path in paths],
+        "csv_url": csv_url,
+        "session_id": session_id,
+        "summary": {
+            "rows": len(reports),
+            "low_confidence": sum(bool(report["low_confidence"]) for report in reports),
+        },
+        **({"agent_report": _agent_report(_reports_as_summary(reports))}
+           if agent_report else {}),
+    })
+
+
+def _reports_as_summary(reports: list[dict[str, Any]]) -> dict[str, Any]:
+    """Decision reports as a session summary for the agent's tools."""
+    return _session_summary(
+        reports[0]["run"] if reports else None,
+        reports[0]["model_name"] if reports else None,
+        [_context_row(index, report) for index, report in enumerate(reports)],
+        "uploaded images")
+
+
+@app.post("/api/eval_stream")
+def api_eval_stream(
+    split: str = Form("test"),
+    run: str = Form("auto"),
+    limit: int | None = Form(None),
+) -> StreamingResponse:
+    """Evaluate a labeled dataset split with live progress.
+
+    Server-Sent Events: ``start`` (total), one ``batch`` per processed chunk
+    (per-image results with their true labels), ``done`` (accuracy summary)
+    or ``error``. Aborting the request stops at the end of the current chunk.
+    """
+    _cache.pop("active_change", None)
+    run_name = _resolve_run(run)
+    predictor = _predictor(run_name)
+    paths, labels = _split_paths(split, limit)
+    names = predictor.class_names
+    model_name = predictor.record["model_name"]
+    label = f"{split} split evaluation"
+
+    def sse() -> Iterator[str]:
+        rows: list[dict[str, Any]] = []
+        try:
+            yield f"data: {json.dumps({'type': 'start', 'total': len(paths), 'split': split, 'run': run_name, 'model_name': model_name})}\n\n"
+            for start in range(0, len(paths), _EVAL_BATCH):
+                chunk = paths[start:start + _EVAL_BATCH]
+                reports = _predict_batch(predictor, [str(path) for path in chunk])
+                items = []
+                for path, class_id, report in zip(
+                        chunk, labels[start:start + _EVAL_BATCH], reports):
+                    truth = names[class_id]
+                    row = _context_row(len(rows), report, truth)
+                    row["split"] = split
+                    rows.append(row)
+                    items.append({**row, "correct": report["predicted_class"] == truth})
+                _cache["active_session"] = _session_summary(
+                    run_name, model_name, rows, label)
+                yield f"data: {json.dumps({'type': 'batch', 'items': items, 'done': len(rows)}, ensure_ascii=False)}\n\n"
+            csv_path = WORK_DIR / f"eval_{split}_{int(time.time() * 1000)}.csv"
+            _write_eval_csv(csv_path, rows)
+            prune_studio(WORK_DIR, protect=[csv_path])
+            session_id = None
+            try:
+                session_id = _db().save_session(
+                    _session_summary(run_name, model_name, rows, label))
+            except Exception:
+                pass  # the evaluation stands without its database record
+            yield f"data: {json.dumps({'type': 'done', 'session_id': session_id, 'csv_url': f'/api/download_output?name={csv_path.name}', 'summary': _evaluation_metrics(rows)}, ensure_ascii=False)}\n\n"
+        except Exception as error:
+            yield f"data: {json.dumps({'type': 'error', 'error': f'{type(error).__name__}: {error}'})}\n\n"
+
+    return StreamingResponse(sse(), media_type="text/event-stream",
+                             headers=_STREAM_HEADERS)
+
+
+@app.post("/api/batch_dataset")
+def api_batch_dataset(
+    split: str = Form("test"),
+    run: str = Form("auto"),
+    limit: int | None = Form(None),
+) -> dict[str, Any]:
+    """Classify an existing train/valid/test split and return it in one go."""
+    run_name = _resolve_run(run)
+    predictor = _predictor(run_name)
+    paths, labels = _split_paths(split, limit)
+    names = predictor.class_names
+    rows: list[dict[str, Any]] = []
+    for start in range(0, len(paths), _EVAL_BATCH):
+        reports = _predict_batch(predictor, [str(path) for path in paths[start:start + _EVAL_BATCH]])
+        for class_id, report in zip(labels[start:start + _EVAL_BATCH], reports):
+            rows.append(_context_row(len(rows), report, names[class_id]))
+    metrics = _evaluation_metrics(rows)
+    csv_path = WORK_DIR / f"batch_{split}_{int(time.time() * 1000)}.csv"
+    _write_eval_csv(csv_path, rows)
+    prune_studio(WORK_DIR, protect=[csv_path])
+    try:
+        session_id = _db().save_session(_session_summary(
+            run_name, predictor.record["model_name"], rows, f"{split} split evaluation"))
+    except Exception:
+        session_id = None
+    return {
+        "run": run_name,
+        "model_name": predictor.record["model_name"],
+        "split": split,
+        "session_id": session_id,
+        "reports": rows[:250],
+        "summary": {
+            "accuracy": metrics["accuracy"],
+            "per_class": {name: {"correct": value["correct"], "total": value["total"]}
+                          for name, value in metrics["per_class"].items()},
+            "confusions": {f"{item['true']} -> {item['predicted_as']}": item["count"]
+                           for item in metrics["confusions"][:12]},
+            "flagged": metrics["flagged"],
+            "csv_url": f"/api/download_output?name={csv_path.name}",
+        },
+    }
+
+
+# ------------------------------------------------------------------- aoi
+@app.post("/api/sessions/{session_id}/tile-image")
+def api_session_tile_image(session_id: int, tile: TileImageRequest) -> dict[str, str]:
+    """Prepare a saved raster tile for visual chat without accepting a file path."""
+    import numpy as np
+    import rasterio
+    from PIL import Image
+    from rasterio.windows import Window
+
+    try:
+        summary = _db().session_summary(session_id)["summary"]
+    except ValueError as error:
+        raise HTTPException(404, str(error)) from error
+    matches = [row for row in summary.get("tile_rows", [])
+               if row.get("col") == tile.col and row.get("row") == tile.row]
+    if len(matches) != 1:
+        raise HTTPException(404, "No unique saved prediction exists for this tile.")
+    row = matches[0]
+    width, height = row.get("width"), row.get("height")
+    if (type(width) is not int or type(height) is not int or tile.col < 0 or tile.row < 0
+            or width < 1 or height < 1 or width * height > 16_000_000):
+        raise HTTPException(422, "The saved tile window is invalid or too large.")
+    raster = summary.get("raster")
+    if not isinstance(raster, str) or not raster:
+        raise HTTPException(404, "The session raster is unavailable.")
+    path = Path(raster).resolve()
+    allowed = [(WORK_DIR / folder).resolve() for folder in ("uploads", "aoi")]
+    if not any(folder in path.parents for folder in allowed):
+        raise HTTPException(403, "The session raster is not a Studio-managed file.")
+    if not path.is_file():
+        raise HTTPException(404, "The session raster is unavailable or has been removed.")
+    try:
+        with rasterio.open(path) as source:
+            if (source.count < 3 or tile.col + width > source.width
+                    or tile.row + height > source.height
+                    or (summary.get("width") is not None and summary["width"] != source.width)
+                    or (summary.get("height") is not None and summary["height"] != source.height)):
+                raise HTTPException(422, "The saved tile window does not match the raster.")
+            rgb = source.read([1, 2, 3], window=Window(tile.col, tile.row, width, height))
+    except rasterio.errors.RasterioError as error:
+        raise HTTPException(422, f"Could not read the session raster: {error}") from error
+    rgb = np.nan_to_num(rgb, nan=0, posinf=255, neginf=0)
+    rgb = np.clip(rgb, 0, 255).astype(np.uint8).transpose(1, 2, 0)
+    destination = WORK_DIR / "uploads"
+    destination.mkdir(parents=True, exist_ok=True)
+    target = destination / f"tile_{uuid.uuid4().hex}.png"
+    Image.fromarray(rgb, "RGB").save(target)
+    return {"image_ref": f"upload:{target.name}"}
+
+
+def _prune_aoi_outputs(keep: int, protect: Path) -> None:
+    """Keep recent AOI pairs and generated exports under Studio's retention policy."""
+    prune_studio(WORK_DIR, keep_aoi=keep, protect=[protect])
+
+
+@app.post("/api/analyze_aoi")
+def api_analyze_aoi(
+    raster: UploadFile | None = File(None),
+    west: float | None = Form(None),
+    south: float | None = Form(None),
+    east: float | None = Form(None),
+    north: float | None = Form(None),
+    run: str = Form("auto"),
+    tile_size: int = Form(224),
+    stride: int = Form(224),
+    fetch: bool = Form(False),
+    demo: bool = Form(False),
+    location: str | None = Form(None),
+    place_lat: float | None = Form(None),
+    place_lon: float | None = Form(None),
+    area_km: float = Form(2.0),
+) -> dict[str, Any]:
+    if not 1 <= tile_size <= 512 or not 1 <= stride <= tile_size:
+        raise HTTPException(422, "Tile size and stride must be between 1 and 512, with stride no larger than tile size.")
+    if sum((raster is not None, fetch, demo)) != 1:
+        raise HTTPException(400, "Choose exactly one source: place/coordinates, GeoTIFF upload, or demo.")
+
+    run_name = _resolve_run(run)
+    predictor = _predictor(run_name)
+    aoi_id = f"aoi_{uuid.uuid4().hex}"
+    location_name = location.strip() if location else None
+    if fetch:
+        from satscene.geo import GeoEngineError, bbox_around_point, fetch_aoi_raster
+
+        if place_lat is not None or place_lon is not None:
+            if place_lat is None or place_lon is None:
+                raise HTTPException(400, "Both selected-place coordinates are required.")
+            try:
+                west, south, east, north = bbox_around_point(
+                    place_lon, place_lat, area_km)
+            except GeoEngineError as error:
+                raise HTTPException(422, str(error)) from error
+            if not location_name:
+                location_name = f"{place_lat:.5f}, {place_lon:.5f}"
+        elif None in (west, south, east, north):
+            raise HTTPException(400, "Enter a complete bounding box or select a place.")
+        else:
+            location_name = location_name or "Manual bounding box"
+
+        destination = WORK_DIR / "aoi" / aoi_id / "source.tif"
+        try:
+            provenance = fetch_aoi_raster(
+                float(west), float(south), float(east), float(north),
+                destination, max_tiles=24)
+        except GeoEngineError as error:
+            raise HTTPException(502, str(error)) from error
+        provenance["location"] = location_name
+        raster_path = Path(provenance["path"])
+    elif demo:
+        demo_path = ROOT / "runs" / "demo_aoi_mosaic.tif"
+        raster_path = WORK_DIR / "aoi" / aoi_id / "source.tif"
+        location_name = "Moscow demo AOI"
+        if demo_path.is_file():
+            raster_path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(demo_path, raster_path)
+            provenance = {"source": "project demo GeoTIFF", "synthetic": False}
+        else:
+            from satscene.geo import create_demo_aoi_raster
+
+            create_demo_aoi_raster(raster_path)
+            provenance = {"source": "synthetic demo GeoTIFF", "synthetic": True}
+            location_name = "Synthetic demo area (not satellite imagery)"
+        provenance.update({"attribution": None, "location": location_name})
+    elif raster is not None:
+        raster_path = _save_upload(raster, ".tif")
+        provenance = {"source": "upload", "attribution": None}
+
+    import rasterio
+    from rasterio.errors import RasterioError
+    from satscene.geo import GeoEngineError, classify_raster, render_preview_png
+
+    try:
+        with rasterio.open(raster_path) as source:
+            if source.crs is None:
+                raise HTTPException(
+                    422, "The AOI GeoTIFF has no CRS; upload a georeferenced raster.")
+            if source.count < 3:
+                raise HTTPException(
+                    422, f"The AOI GeoTIFF needs at least 3 bands; found {source.count}.")
+    except RasterioError as error:
+        raise HTTPException(422, f"Could not read the AOI GeoTIFF: {error}") from error
+
+    output_dir = WORK_DIR / "tiles" / aoi_id
+    try:
+        summary = classify_raster(
+            raster_path, predictor, tile_size=tile_size, stride=stride,
+            output_dir=output_dir,
+        )
+    except GeoEngineError as error:
+        raise HTTPException(422, str(error)) from error
+    # the dashboard's session history shows which model produced each AOI
+    summary["run"] = run_name
+    summary["model_name"] = predictor.record["model_name"]
+    summary["location"] = location_name
+    summary["low_confidence_threshold"] = predictor.low_confidence
+    summary["provenance"] = {
+        key: provenance[key]
+        for key in ("source", "attribution", "synthetic", "tiles_fetched",
+                    "tiles_failed", "bounds")
+        if key in provenance
+    }
+    preview = output_dir / "preview.png"
+    render_preview_png(summary, preview)
+    from satscene.advisor import build_aoi_briefing
+    from satscene.report import render_brief
+
+    briefing = build_aoi_briefing(summary)
+    briefing_path = output_dir / "aoi_briefing.html"
+    briefing_path.write_text(
+        render_brief(
+            summary, preview_png=preview,
+            threshold=predictor.low_confidence,
+        ),
+        encoding="utf-8",
+    )
+    summary["outputs"]["briefing_html"] = str(briefing_path)
+    session_id = _db().save_session(summary)
+    # the agent now answers about this area of interest
+    _cache["active_session"] = summary
+    _cache.pop("active_change", None)
+    _prune_aoi_outputs(keep=STUDIO_KEEP_AOI_RUNS, protect=output_dir)
+
+    def url(path: str | Path) -> str:
+        relative = Path(path).resolve().relative_to(WORK_DIR.resolve()).as_posix()
+        return "/api/artifact?path=" + urllib.parse.quote(relative)
+
+    outputs = summary["outputs"]
+    return {
+        "session_id": session_id,
+        "run": run_name,
+        "summary": {key: summary[key] for key in (
+            "raster", "crs", "width", "height", "tiles", "tile_size",
+            "stride", "per_class", "class_names", "location")},
+        "briefing": briefing,
+        "provenance": provenance,
+        "preview_url": url(preview),
+        "downloads": {"source_geotiff": url(raster_path),
+                      "classes": url(outputs["classes"]),
+                      "confidence": url(outputs["confidence"]),
+                      "tiles_csv": url(outputs["tiles_csv"]),
+                      "briefing_html": url(briefing_path)},
+        "tile_rows": summary["tile_rows"],
+    }
+
+
+@app.post("/api/geocode_place")
+def api_geocode_place(request: PlaceSearchRequest) -> dict[str, Any]:
+    """Resolve a typed place name to safe, selectable center coordinates."""
+    from satscene.geo import GeoEngineError, geocode_place
+
+    try:
+        results = geocode_place(request.query)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    except GeoEngineError as error:
+        raise HTTPException(502, str(error)) from error
+    return {
+        "results": results,
+        "attribution": "© OpenStreetMap contributors",
+    }
+
+
+def _validate_comparison_grid(before_path: Path, after_path: Path) -> dict[str, Any]:
+    """Require the two dates to cover the same georeferenced pixel grid."""
+    import rasterio
+
+    try:
+        with rasterio.open(before_path) as before, rasterio.open(after_path) as after:
+            if before.crs is None or after.crs is None:
+                raise HTTPException(
+                    422, "Both date rasters must have a defined coordinate reference system.")
+            if (before.crs != after.crs or before.transform != after.transform
+                    or before.width != after.width or before.height != after.height):
+                raise HTTPException(
+                    422,
+                    "The date rasters are not pixel-aligned. Reproject and resample "
+                    "them to the same CRS, transform, width, and height before comparing.")
+            if before.count < 3 or after.count < 3:
+                raise HTTPException(
+                    422, "Both date rasters must contain at least 3 bands.")
+            return {
+                "crs": str(after.crs),
+                "width": after.width,
+                "height": after.height,
+            }
+    except rasterio.errors.RasterioError as error:
+        raise HTTPException(422, f"Could not read a date raster: {error}") from error
+
+
+@app.post("/api/compare_aoi")
+def api_compare_aoi(
+    before: UploadFile = File(...),
+    after: UploadFile = File(...),
+    before_label: str = Form("Before"),
+    after_label: str = Form("After"),
+    run: str = Form("auto"),
+    tile_size: int = Form(224),
+    stride: int = Form(224),
+) -> dict[str, Any]:
+    """Compare two pixel-aligned satellite dates with the same classifier."""
+    if tile_size < 1 or stride < 1 or stride > tile_size:
+        raise HTTPException(
+            422, "Tile size and stride must be positive, with stride no greater than tile size.")
+    before_path = _save_upload(before, ".tif")
+    after_path = _save_upload(after, ".tif")
+    grid = _validate_comparison_grid(before_path, after_path)
+
+    run_name = _resolve_run(run)
+    predictor = _predictor(run_name)
+    from satscene.geo import change_delta, classify_raster
+
+    before_summary = classify_raster(
+        before_path, predictor, tile_size=tile_size, stride=stride)
+    after_summary = classify_raster(
+        after_path, predictor, tile_size=tile_size, stride=stride)
+    comparison = {
+        **change_delta(before_summary, after_summary),
+        "before_label": before_label.strip()[:120] or "Before",
+        "after_label": after_label.strip()[:120] or "After",
+        "crs": grid["crs"],
+    }
+    before_tiles = {
+        (int(row["col"]), int(row["row"])): row
+        for row in before_summary["tile_rows"]
+    }
+    after_positions = {
+        (int(row["col"]), int(row["row"]))
+        for row in after_summary["tile_rows"]
+    }
+    if before_tiles.keys() != after_positions:
+        raise HTTPException(
+            422, "The two rasters did not produce the same tile grid.")
+    transitions: dict[tuple[str, str], int] = {}
+    tile_rows = []
+    for row in after_summary["tile_rows"]:
+        before_class = before_tiles[(int(row["col"]), int(row["row"]))][
+            "predicted_class"]
+        class_changed = before_class != row["predicted_class"]
+        tile_rows.append({
+            **row, "before_class": before_class, "class_changed": class_changed,
+        })
+        if class_changed:
+            key = (before_class, row["predicted_class"])
+            transitions[key] = transitions.get(key, 0) + 1
+    tile_transitions = [
+        {"before_class": before_class, "after_class": after_class, "tiles": count}
+        for (before_class, after_class), count in sorted(
+            transitions.items(), key=lambda item: (-item[1], item[0]))
+    ]
+    comparison["tile_changes"] = sum(transitions.values())
+    comparison["tile_transitions"] = tile_transitions
+
+    review_summary = {**after_summary, "tile_rows": tile_rows,
+                      "comparison": comparison, "run": run_name,
+                      "model_name": predictor.record["model_name"]}
+    session_id = _db().save_session(review_summary)
+    _cache["active_session"] = review_summary
+    _cache["active_change"] = comparison
+    return {
+        "session_id": session_id,
+        "run": run_name,
+        "grid": grid,
+        "before": {
+            "label": comparison["before_label"],
+            "tiles": before_summary["tiles"],
+            "per_class": before_summary["per_class"],
+        },
+        "after": {
+            "label": comparison["after_label"],
+            "tiles": after_summary["tiles"],
+            "per_class": after_summary["per_class"],
+            "class_names": after_summary["class_names"],
+            "tile_size": after_summary["tile_size"],
+            "stride": after_summary["stride"],
+            "crs": after_summary["crs"],
+        },
+        "comparison": comparison,
+        "tile_rows": tile_rows,
+    }
+
+
+# ------------------------------------------------------ streaming chat
+_AGENT_MAX_IMAGE_PX = 768
+
+
+def _active_session_summary() -> dict[str, Any]:
+    """The analysis the agent answers about.
+
+    The latest Studio classification, evaluation or area of interest comes
+    first; then the last workbench session; then an empty placeholder.
+    """
+    active = _cache.get("active_session")
+    if active:
+        return active
+    last = _last_session_summary()
+    if last:
+        return last
+    try:
+        run_name = _resolve_run("auto")
+    except HTTPException:
+        run_name = "unknown"
+    return _demo_summary(run_name)
+
+
+def _toolkit(runner: Any, summary: dict[str, Any] | None = None) -> AnalysisToolkit:
+    """Agent tools bound to the analysis Studio is currently looking at."""
+    return AnalysisToolkit(
+        summary if summary is not None else _active_session_summary(),
+        change=(summary.get("comparison") if summary is not None
+                else _cache.get("active_change")),
+        runs_dir="runs",
+        project_path=str(ROOT / "runs" / "workbench" / "workbench.satproj"),
+        vision_fn=_vision_fn(runner) if runner.model_type == "vlm" else None,
+    )
+
+
+def _resolve_image_ref(ref: str) -> Path:
+    """Server-side copy of an image Studio already holds (no re-upload).
+
+    ``upload:<file>`` names a file under ``runs/studio/uploads`` and
+    ``dataset:<split>:<file>`` an image of a labeled dataset split.
+    """
+    kind, _, rest = ref.partition(":")
+    if kind == "upload":
+        path = WORK_DIR / "uploads" / Path(rest).name
+    elif kind == "dataset":
+        split, _, name = rest.partition(":")
+        if split not in _SPLITS:
+            raise HTTPException(400, "unknown dataset split in image reference")
+        path = _DATASET_ROOT / split / "images" / Path(name).name
+    else:
+        raise HTTPException(
+            400, "image_ref must be 'upload:<file>' or 'dataset:<split>:<file>'")
+    if not path.is_file():
+        raise HTTPException(404, "referenced image not found")
+    return path
+
+
+def _prepare_image_for_agent(path: Path) -> Path:
+    """Bound what the vision model has to process (first-token latency).
+
+    The image processor accepts very large images, which cost thousands of
+    visual tokens; anything above 1024 px (or in another format) is
+    reduced to a JPEG copy first.
+    """
+    from PIL import Image
+
+    try:
+        with Image.open(path) as source:
+            if getattr(source, "n_frames", 1) != 1:
+                source.seek(0)
+            image = source.convert("RGB")
+    except Exception:
+        return path  # not something PIL reads; let the vision model decide
+    if (max(image.size) <= _AGENT_MAX_IMAGE_PX
+            and path.suffix.lower() in {".jpg", ".jpeg", ".png"}):
+        return path
+    image.thumbnail((_AGENT_MAX_IMAGE_PX, _AGENT_MAX_IMAGE_PX))
+    target = path.with_name(f"{path.stem}_agent.jpg")
+    image.save(target, "JPEG", quality=90)
+    return target
+
+
+def _chat_image(image: UploadFile | None, image_ref: str) -> tuple[Path | None, str]:
+    """Prepare an attached image and return its reusable Studio reference."""
+    if image is not None:
+        path = _save_upload(image)
+        return _prepare_image_for_agent(path), f"upload:{path.name}"
+    if image_ref:
+        return _prepare_image_for_agent(_resolve_image_ref(image_ref)), image_ref
+    return None, ""
+
+
+def _chat_image_path(image: UploadFile | None, image_ref: str) -> Path | None:
+    """The image attached to a chat message, if any."""
+    return _chat_image(image, image_ref)[0]
+
+
+def _chat_history(raw: str) -> list[dict[str, str]]:
+    """Earlier turns sent by the browser, reduced to role and text."""
+    try:
+        turns = json.loads(raw)
+    except json.JSONDecodeError as error:
+        raise HTTPException(400, f"history must be a JSON list: {error}") from error
+    if not isinstance(turns, list):
+        raise HTTPException(400, "history must be a JSON list")
+    return [{"role": str(turn["role"]), "content": str(turn["content"])[:4000]}
+            for turn in turns
+            if isinstance(turn, dict) and turn.get("role") in ("user", "assistant")
+            and turn.get("content")]
+
+
+@app.post("/api/chat/stream")
+def api_chat_stream(
+    message: str = Form(...),
+    history: str = Form("[]"),
+    run: str = Form("auto"),
+    image: UploadFile | None = File(None),
+    image_ref: str = Form(""),
+    session_id: int | None = Form(None),
+) -> StreamingResponse:
+    """Real-time agent chat: the answer streams as the model generates it.
+
+    Server-Sent Events (``data:`` JSON lines): ``image`` with a reusable
+    image reference when attached, ``trace`` once the lookup tools have run,
+    ``token`` per generated chunk, then ``done`` with the
+    complete answer — or ``error``. An attached image is looked at in the
+    same generation as the answer (one pass, not two). Aborting the request
+    stops the generation.
+    """
+    turns = _chat_history(history)
+    run_name = _resolve_run(run)
+    def sse() -> Iterator[str]:
+        started = time.perf_counter()
+        cancel = threading.Event()
+        events = None
+        try:
+            yield f"data: {json.dumps({'type': 'status', 'phase': 'starting'})}\n\n"
+            runner = _local_runner_or_503()
+            if (image is not None or image_ref) and runner.model_type != "vlm":
+                raise HTTPException(400, "Image analysis requires a multimodal VLM model")
+            active = None
+            if session_id is not None:
+                try:
+                    active = _db().session_summary(session_id)["summary"]
+                except ValueError as error:
+                    raise HTTPException(404, str(error)) from error
+            image_path, resolved_ref = _chat_image(image, image_ref)
+            if resolved_ref:
+                yield f"data: {json.dumps({'type': 'image', 'image_ref': resolved_ref}, ensure_ascii=False)}\n\n"
+
+            def stream_fn(
+                messages: list[dict[str, str]],
+                max_tokens: int | None = None,
+                images: list[str] | None = None,
+            ) -> Iterator[str]:
+                return _agent_worker.stream(lambda: runner.stream_chat(
+                    messages, images=images, max_tokens=max_tokens, cancel=cancel))
+
+            session = ChatSession(
+                _local_chat_fn(), _toolkit(runner, active), stream_fn=stream_fn,
+                is_vlm=runner.model_type == "vlm",
+            )
+            session.messages.extend(turns)
+            events = session.send_stream(
+                message, images=[str(image_path)] if image_path else None)
+            for event in events:
+                if event["type"] == "done":
+                    active = active if active is not None else _active_session_summary()
+                    event = {**event,
+                             "elapsed_s": round(time.perf_counter() - started, 2),
+                             "context": {"tiles": active.get("tiles"),
+                                         "source": active.get("raster")}}
+                yield f"data: {json.dumps(event, ensure_ascii=False, default=str)}\n\n"
+        except HTTPException as error:
+            yield f"data: {json.dumps({'type': 'error', 'error': error.detail})}\n\n"
+        except Exception as error:
+            yield f"data: {json.dumps({'type': 'error', 'error': f'{type(error).__name__}: {error}'})}\n\n"
+        finally:
+            cancel.set()  # a disconnected client stops the generation
+            if events is not None:
+                events.close()
+
+    return StreamingResponse(sse(), media_type="text/event-stream",
+                             headers=_STREAM_HEADERS)
+
+
+@app.get("/api/dataset_image")
+def api_dataset_image(split: str, name: str) -> FileResponse:
+    """An image of a labeled dataset split (thumbnails for evaluations)."""
+    return FileResponse(_resolve_image_ref(f"dataset:{split}:{name}"))
+
+
+@app.get("/api/artifact")
+def api_artifact(path: str) -> FileResponse:
+    """A file Studio produced: previews, GeoTIFF layers, CSV exports."""
+    target = (WORK_DIR / path).resolve()
+    if not target.is_file() or WORK_DIR.resolve() not in target.parents:
+        raise HTTPException(404, "artifact not found")
+    return FileResponse(target, filename=target.name)
+
+
+@app.get("/api/agent/context")
+def api_agent_context() -> dict[str, Any]:
+    """What the agent currently answers about (rows limited for display)."""
+    active = _cache.get("active_session") or _last_session_summary()
+    if not active:
+        return {"tiles": 0, "run": None, "source": None, "labeled": False,
+                "per_class": {}, "rows": []}
+    rows = active.get("tile_rows", [])
+    return {
+        "tiles": active.get("tiles", len(rows)),
+        "run": active.get("run"),
+        "model_name": active.get("model_name"),
+        "source": active.get("raster"),
+        "labeled": any(row.get("true_class") for row in rows),
+        "per_class": active.get("per_class", {}),
+        "change": _cache.get("active_change"),
+        "rows": [{**row, "label": AnalysisToolkit._row_label(row)}
+                 for row in rows[:300]],
+    }
+
+
+def _clear_agent_context_state() -> None:
+    _cache.pop("active_session", None)
+    _cache.pop("batches", None)
+    _cache.pop("active_change", None)
+
+
+@app.delete("/api/agent/context")
+def api_clear_agent_context() -> dict[str, Any]:
+    """Forget the current analysis (the agent's context) — 'New analysis'."""
+    _clear_agent_context_state()
+    return {"ok": True}
+
+
+@app.delete("/api/cache")
+def api_clear_cache() -> dict[str, Any]:
+    """Clear live state, generated Studio artifacts, and uploaded files."""
+    cleanup = clear_studio_cache(WORK_DIR)
+    _clear_agent_context_state()
+    return {"ok": True, **cleanup, "storage": studio_usage(WORK_DIR)}
+
+
+@app.get("/api/storage")
+def api_studio_storage() -> dict[str, Any]:
+    """Report Studio scratch usage and its automatic retention policy."""
+    return {
+        **studio_usage(WORK_DIR),
+        "retention": {
+            "aoi_runs": STUDIO_KEEP_AOI_RUNS,
+            "exports_per_type": STUDIO_KEEP_EXPORTS,
+            "max_age_days": STUDIO_MAX_AGE_DAYS,
+        },
+    }
+
+
+# --------------------------------------------------------------- detection
+@app.post("/api/detect")
+def api_detect(
+    image: UploadFile = File(...),
+    kind: str = Form("scene"),
+    confidence: float = Form(0.25),
+) -> dict[str, Any]:
+    if not 0 <= confidence <= 1:
+        raise HTTPException(422, "confidence must be between 0 and 1.")
+    try:
+        detector = _detector(kind)
+    except FileNotFoundError as error:
+        raise HTTPException(409, str(error)) from error
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    path = _save_upload(image)
+    started = time.time()
+    with _detector_lock:
+        result = detector.detect(path, confidence=confidence)
+    image_url = f"/api/upload_file?name={path.name}"
+    if path.suffix.lower() in {".tif", ".tiff"}:
+        from PIL import Image
+
+        preview_path = path.with_name(f"{path.stem}_preview.png")
+        try:
+            with Image.open(path) as source:
+                source.thumbnail((2048, 2048))
+                source.convert("RGB").save(preview_path, format="PNG")
+        except OSError as error:
+            raise HTTPException(
+                422, f"Could not create an image preview: {error}") from error
+        image_url = f"/api/upload_file?name={preview_path.name}"
+    result["kind"] = kind
+    result["elapsed_s"] = round(time.time() - started, 2)
+    result["image_url"] = image_url
+    result["image_ref"] = f"upload:{path.name}"
+    result["image_ref"] = f"upload:{path.name}"
+    return result
+
+
+@app.get("/api/upload_file")
+def api_upload_file(name: str) -> FileResponse:
+    safe = Path(name).name
+    path = WORK_DIR / "uploads" / safe
+    if not path.is_file():
+        raise HTTPException(404, "file not found")
+    return FileResponse(path)
+
+
+@app.get("/api/download_output")
+def api_download_output(name: str) -> FileResponse:
+    safe = Path(name).name
+    path = WORK_DIR / safe
+    if not path.is_file():
+        raise HTTPException(404, "output file not found")
+    return FileResponse(path, filename=safe, media_type="text/csv")
+
+
+# -------------------------------------------------- blocking agent routes
+@app.post("/api/chat")
+def api_chat(
+    message: str = Form(...),
+    history: str = Form("[]"),
+    run: str = Form("auto"),
+    max_steps: int = Form(4),
+    image: UploadFile | None = File(None),
+    image_ref: str = Form(""),
+) -> dict[str, Any]:
+    """Agent chat in one response (the UI uses the streaming route)."""
+    run_name = _resolve_run(run)
+    runner = _local_runner_or_503()
+    session = ChatSession(_local_chat_fn(), _toolkit(runner),
+                          is_vlm=runner.model_type == "vlm")
+    session.messages.extend(_chat_history(history))
+    image_path = _chat_image_path(image, image_ref)
+    outcome = session.send(message, max_steps=max_steps,
+                           images=[str(image_path)] if image_path else None)
+    return {"answer": outcome["answer"], "trace": outcome["trace"],
+            "multimodal": runner.model_type == "vlm"}
+
+
+@app.post("/api/vqa")
+def api_vqa(
+    image: UploadFile = File(...),
+    question: str = Form("Describe this satellite image: land cover, visible "
+                         "structures, colors, textures, and anything notable."),
+) -> dict[str, Any]:
+    """Visual Q&A with the multimodal local model (imagery stays on-device)."""
+    runner = _local_runner_or_503()
+    if runner.model_type != "vlm":
+        raise HTTPException(409, "the configured agent model is not multimodal")
+    path = _prepare_image_for_agent(_save_upload(image))
+    started = time.time()
+    answer = _agent_worker.run(
+        lambda: runner.ask_about_image(question, str(path), max_tokens=400))
+    return {"answer": answer, "image": path.name,
+            "elapsed_s": round(time.time() - started, 2)}
+
+
+@app.post("/api/agent_report")
+def api_agent_report(run: str = Form("auto")) -> dict[str, Any]:
+    """Full narrative report on the current analysis (tools first, then prose)."""
+    from satscene.agentic import deep_report, run_agent as agent_loop
+
+    runner = _local_runner_or_503()
+    _resolve_run(run)
+    toolkit = _toolkit(runner)
+    if runner.model_type == "vlm":
+        return _agent_worker.run(lambda: deep_report(runner, toolkit))
+    return _agent_worker.run(lambda: agent_loop(runner, toolkit, max_steps=5))
+
+
+def _vision_fn(runner):
+    """Vision Q&A that always executes on the MLX worker thread."""
+    def _ask(question: str, image_path: str) -> str:
+        return _agent_worker.run(
+            lambda: runner.ask_about_image(question, image_path))
+    return _ask
+
+
+def _local_runner():
+    key = "local_runner"
+    if key not in _cache:
+        from satscene.agentic import LocalModelRunner, load_local_config
+
+        _cache[key] = _agent_worker.run(
+            lambda: LocalModelRunner(load_local_config()))
+    return _cache[key]
+
+
+def _local_runner_or_503():
+    try:
+        return _local_runner()
+    except RuntimeError as error:
+        detail = f"Local Qwen agent unavailable: {error}"
+        if platform.system() != "Darwin" or platform.machine() != "arm64":
+            detail += (
+                " The configured MLX model requires native macOS on Apple "
+                "Silicon; run SatScene natively instead of in Docker."
+            )
+        raise HTTPException(status_code=503, detail=detail) from error
+
+
+def _local_chat_fn():
+    runner = _local_runner()
+
+    def chat_fn(messages: list[dict[str, str]], max_tokens: int | None = None,
+                images: list[str] | None = None) -> str:
+        # MLX generation must run on the owning thread.
+        return _agent_worker.run(
+            lambda: runner.chat(messages, images=images, max_tokens=max_tokens))
+
+    chat_fn.is_vlm = runner.model_type == "vlm"
+    return chat_fn
+
+
+def _last_session_summary() -> dict[str, Any] | None:
+    from satscene.housekeeping import load_last_session
+
+    snapshot = load_last_session()
+    return (snapshot or {}).get("summary")
+
+
+def _demo_summary(run_name: str) -> dict[str, Any]:
+    return {
+        "run": run_name,
+        "model_name": "unknown",
+        "raster": "no session yet",
+        "tiles": 0,
+        "per_class": {},
+        "tile_rows": [],
+    }
+
+
+def _agent_report(summary: dict[str, Any]) -> dict[str, Any]:
+    from satscene.agentic import AnalysisToolkit, deep_report, run_agent as agent_loop
+
+    toolkit = AnalysisToolkit(summary, runs_dir="runs",
+                              vision_fn=_vision_fn(_local_runner())
+                              if _local_runner().model_type == "vlm" else None)
+    runner = _local_runner()
+    if runner.model_type == "vlm":
+        return _agent_worker.run(lambda: deep_report(runner, toolkit))
+    return _agent_worker.run(
+        lambda: agent_loop(runner, toolkit, max_steps=4))
+
+
+def _resolve_run(reference: str) -> str:
+    if reference != "auto":
+        return reference
+    try:
+        record, _reason = auto_select_run("runs")
+        return record["name"]
+    except FileNotFoundError as error:
+        raise HTTPException(409, str(error)) from error
+
+
+# ---------------------------------------------------------------- frontend
+@app.get("/")
+def index() -> FileResponse:
+    return FileResponse(STATIC_DIR / "index.html")
+
+
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+def main() -> None:
+    """Run Studio bound to the local machine only."""
+    import uvicorn
+
+    uvicorn.run("satscene.webserver:app", host="127.0.0.1", port=8000)

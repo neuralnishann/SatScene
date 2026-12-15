@@ -1,4 +1,4 @@
-"""Local browser GUI: ``python -m satscene.app --config configs/default.yaml``."""
+"""Local browser GUI launched with an explicit model configuration."""
 from __future__ import annotations
 
 if __package__ in (None, ""):
@@ -336,7 +336,7 @@ def create_interface(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run the local SatScene GUI")
-    parser.add_argument("--config", default="configs/default.yaml")
+    parser.add_argument("--config", required=True)
     checkpoint_group = parser.add_mutually_exclusive_group()
     checkpoint_group.add_argument("--checkpoint", default=None)
     checkpoint_group.add_argument(

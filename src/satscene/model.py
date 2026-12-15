@@ -106,6 +106,98 @@ def finetuning_param_groups(
     return groups
 
 
+def recipe_param_groups(
+    model: torch.nn.Module,
+    recipe: str,
+    backbone_lr: float,
+    head_lr: float,
+    weight_decay: float,
+) -> list[dict]:
+    """Create optimizer groups for the notebook's architecture-specific ablations."""
+    classifier = model.get_classifier()
+    if not isinstance(classifier, torch.nn.Module):
+        raise ValueError("Could not identify classifier module for the training recipe")
+    head_ids = {id(parameter) for parameter in classifier.parameters()}
+
+    if recipe == "standard":
+        return finetuning_param_groups(model, backbone_lr, head_lr, weight_decay)
+    if recipe == "dino_linear_probe":
+        for parameter in model.parameters():
+            parameter.requires_grad_(False)
+        for parameter in classifier.parameters():
+            parameter.requires_grad_(True)
+    elif recipe == "swin_partial_freeze":
+        layers = getattr(model, "layers", None)
+        if layers is None or len(layers) < 4:
+            raise ValueError("swin_partial_freeze requires four Swin stages")
+        for stage in layers[:2]:
+            for parameter in stage.parameters():
+                parameter.requires_grad_(False)
+    elif recipe == "dino_last_blocks":
+        blocks = getattr(model, "blocks", None)
+        if blocks is None or len(blocks) < 2:
+            raise ValueError("dino_last_blocks requires a transformer with at least two blocks")
+        for parameter in model.parameters():
+            parameter.requires_grad_(False)
+        for block in blocks[-2:]:
+            for parameter in block.parameters():
+                parameter.requires_grad_(True)
+        for parameter in classifier.parameters():
+            parameter.requires_grad_(True)
+        for module_name in ("norm", "fc_norm"):
+            module = getattr(model, module_name, None)
+            if isinstance(module, torch.nn.Module):
+                for parameter in module.parameters():
+                    parameter.requires_grad_(True)
+    elif recipe != "convnext_llrd":
+        raise ValueError(f"Unknown optimizer recipe: {recipe}")
+
+    groups: dict[tuple[str, bool], list[torch.nn.Parameter]] = {}
+    rates: dict[str, float] = {}
+    for name, parameter in model.named_parameters():
+        if not parameter.requires_grad:
+            continue
+        if id(parameter) in head_ids:
+            group_name = "head"
+            lr = head_lr
+        elif recipe == "convnext_llrd":
+            if name.startswith("stem."):
+                group_name = "backbone_stem"
+                lr = backbone_lr / 3
+            elif name.startswith("stages.0."):
+                group_name = "backbone_stage_0"
+                lr = backbone_lr * (2 / 3)
+            else:
+                group_name = "backbone_body"
+                lr = backbone_lr
+        elif recipe == "swin_partial_freeze":
+            group_name = "backbone_body"
+            lr = backbone_lr
+        elif recipe == "dino_last_blocks":
+            group_name = "backbone_body"
+            lr = backbone_lr
+        else:
+            group_name = "backbone_body"
+            lr = backbone_lr
+        no_decay = parameter.ndim <= 1 or name.endswith(".bias")
+        groups.setdefault((group_name, no_decay), []).append(parameter)
+        rates[group_name] = lr
+
+    result = []
+    for (group_name, no_decay), parameters in groups.items():
+        result.append({
+            "params": parameters,
+            "lr": rates[group_name],
+            "weight_decay": 0.0 if no_decay else weight_decay,
+            "group_name": (
+                f"{group_name}_no_decay" if no_decay else f"{group_name}_decay"
+            ),
+        })
+    if not result:
+        raise ValueError(f"Recipe {recipe!r} produced no trainable parameters")
+    return result
+
+
 def load_checkpoint(model: torch.nn.Module, path: str, device) -> torch.nn.Module:
     state = torch.load(path, map_location=device, weights_only=True)
     # New checkpoints include metadata; accept the original raw state dict too.

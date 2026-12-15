@@ -1,11 +1,12 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
-title: "Satellite Scene Agent: ConvNeXt-Tiny Land-Use Classification with a Rule-Based Decision-Support Layer"
+title: "SatScene: Seeing Scenes from Above via Pretrained Deep Learning for Satellite Scene Recognition"
+      \vspace{1em}"
 type: software
 authors:
   - family-names: "Nishan"
     given-names: "S M Gazzali Arafat"
 version: 0.1.0
-date-released: 2026-10-25
+date-released: 2026-11-10
 license: MIT
 keywords: [remote sensing, scene classification, ConvNeXt, deep learning, geospatial]

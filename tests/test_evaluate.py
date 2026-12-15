@@ -16,10 +16,20 @@ def test_dataset_relative_image_path_hides_local_dataset_root(tmp_path):
     assert str(tmp_path) not in relative_path
 
 
-def test_main_evaluates_three_checkpoints_to_their_own_directories(tmp_path, monkeypatch):
+def test_split_output_dir_uses_validation_folder_name(tmp_path):
+    assert evaluate._split_output_dir(str(tmp_path), "valid") == tmp_path / "validation"
+    assert evaluate._split_output_dir(str(tmp_path), "test") == tmp_path / "test"
+
+
+def test_main_evaluates_three_checkpoints_to_their_run_roots(tmp_path, monkeypatch):
     config = tmp_path / "config.yaml"
     config.write_text(
-        "data:\n  root: data\noutput:\n  dir: runs/default\n",
+        "seed: 42\n"
+        "data:\n  root: data\n  img_size: 224\n"
+        "model:\n  name: convnextv2_tiny.fcmae_ft_in1k\n"
+        "train:\n  epochs: 1\n  batch_size: 16\n  num_workers: 0\n"
+        "optim:\n  weight_decay: 0.0001\n"
+        "output:\n  dir: runs/default\n",
         encoding="utf-8",
     )
     checkpoints = []

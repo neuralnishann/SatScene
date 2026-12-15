@@ -4,7 +4,15 @@ import os
 from satscene.knowledge import KNOWLEDGE, UNKNOWN, lookup
 from satscene.metrics import wilson_interval
 
-LOG = os.path.join(os.path.dirname(__file__), "..", "results", "training_log.json")
+LOG = os.path.join(
+    os.path.dirname(__file__),
+    "..",
+    "results",
+    "legacy",
+    "convnext_tiny",
+    "training",
+    "history.json",
+)
 
 
 def _log():

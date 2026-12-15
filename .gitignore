@@ -1,14 +1,60 @@
-/docs/
 /paper/
-/papers/
-/scripts/make_presentation.py
-/scripts/make_ai_declaration_pdf.py
+.DS_Store
 .venv/
 __pycache__/
-*.py[cod]S
+*.py[cod]
 .pytest_cache/
 data/
 /runs/*.pth
 /runs/**/*.pth
+/runs/figures/*
+!/runs/figures/*.png
 /model/*.pth
 /satscene_three_model_runs.zip
+/satscene_model_comparison_runs.zip
+
+# Local agentic AI model weights (downloaded on-device)
+models/
+
+# Local application and GIS session outputs
+/runs/demo_aoi_mosaic.tif
+/runs/geo.duckdb*
+/runs/detector/
+/runs/studio/
+/runs/workbench/
+
+# Local secrets and credentials
+.env
+.env.*
+!.env.example
+**/secrets.toml
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Local tooling, caches, and generated artifacts
+.idea/
+.agents/
+.claude/
+.codex/
+.cache/
+.torch/
+.mypy_cache/
+.pyright/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+build/
+dist/
+*.egg-info/
+.ipynb_checkpoints/
+
+# LaTeX build output generated in the repository root
+/*.aux
+/*.fdb_latexmk
+/*.fls
+/*.log
+/*.out
+/*.synctex.gz

@@ -1,0 +1,32 @@
+seed: 42
+data:
+  root: data/Remote Sensing Data.v2i.yolov8
+  img_size: 256
+  val_split: valid
+  augmentation:
+    horizontal_flip_p: 0.5
+    vertical_flip_p: 0.5
+    rotate90_p: 0.5
+    color_jitter_p: 0.3      # Enabled to help generalization across lighting/seasons
+    blur_p: 0.2               # Added blur robustness
+model:
+  name: swinv2_tiny_window8_256.ms_in1k
+  pretrained: true
+train:
+  epochs: 25
+  batch_size: 16
+  num_workers: 2
+  class_weighted_loss: false
+  balanced_sampling: false
+  loss: cross_entropy
+  selection_metric: val_macro_f1
+  early_stopping:             # Nested block: the only form both trainers read
+    enabled: true
+    patience: 4               # Halts training when validation macro-F1 stalls past the peak
+optim:
+  backbone_lr: 1.0e-4         # Lowered from 3.0e-4 to prevent rapid memorization
+  head_lr: 1.0e-4             # Balanced with backbone LR
+  weight_decay: 1.0e-3        # Increased from 1.0e-4 to heavily penalize overfitting on 700 images
+  warmup_epochs: 3            # Smooths early window attention volatility (read from optim:)
+output:
+  dir: runs/swinv2_tiny_window8

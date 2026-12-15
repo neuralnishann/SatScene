@@ -1,0 +1,23 @@
+services:
+  satscene:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        APP_UID: ${APP_UID:-1000}
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./runs:/app/runs:rw
+      - ./data:/app/data:ro
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    environment:
+      PYTHONUNBUFFERED: "1"
+    restart: unless-stopped

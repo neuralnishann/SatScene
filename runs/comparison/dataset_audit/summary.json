@@ -1,0 +1,104 @@
+{
+  "splits": {
+    "train": {
+      "n_images": 700,
+      "n_labeled": 700,
+      "missing_labels": 0,
+      "empty_labels": 0,
+      "unmatched_label_files": [],
+      "unreadable_images": [],
+      "invalid_class_rows": 0,
+      "malformed_rows": [],
+      "row_formats": {
+        "box": 748,
+        "polygon": 68
+      },
+      "class_counts": {
+        "Agriculture": 57,
+        "Airport": 47,
+        "Beach": 44,
+        "City": 118,
+        "Desert": 60,
+        "Forest": 64,
+        "Grassland": 60,
+        "Highway": 35,
+        "Lake": 28,
+        "Mountain": 51,
+        "Parking": 46,
+        "Port": 51,
+        "Railway": 22,
+        "River": 17
+      },
+      "imbalance_ratio": 6.9411764705882355,
+      "shannon_evenness": 0.961566396472731,
+      "class_count_cv": 0.4694677837722201
+    },
+    "valid": {
+      "n_images": 200,
+      "n_labeled": 200,
+      "missing_labels": 0,
+      "empty_labels": 0,
+      "unmatched_label_files": [],
+      "unreadable_images": [],
+      "invalid_class_rows": 0,
+      "malformed_rows": [],
+      "row_formats": {
+        "box": 219,
+        "polygon": 11
+      },
+      "class_counts": {
+        "Agriculture": 15,
+        "Airport": 12,
+        "Beach": 9,
+        "City": 37,
+        "Desert": 16,
+        "Forest": 10,
+        "Grassland": 21,
+        "Highway": 11,
+        "Lake": 10,
+        "Mountain": 19,
+        "Parking": 14,
+        "Port": 9,
+        "Railway": 9,
+        "River": 8
+      },
+      "imbalance_ratio": 4.625,
+      "shannon_evenness": 0.9587574932534201,
+      "class_count_cv": 0.5167204273105525
+    },
+    "test": {
+      "n_images": 100,
+      "n_labeled": 100,
+      "missing_labels": 0,
+      "empty_labels": 0,
+      "unmatched_label_files": [],
+      "unreadable_images": [],
+      "invalid_class_rows": 0,
+      "malformed_rows": [],
+      "row_formats": {
+        "box": 103,
+        "polygon": 4
+      },
+      "class_counts": {
+        "Agriculture": 6,
+        "Airport": 3,
+        "Beach": 10,
+        "City": 13,
+        "Desert": 13,
+        "Forest": 8,
+        "Grassland": 10,
+        "Highway": 4,
+        "Lake": 2,
+        "Mountain": 9,
+        "Parking": 9,
+        "Port": 8,
+        "Railway": 4,
+        "River": 1
+      },
+      "imbalance_ratio": 13.0,
+      "shannon_evenness": 0.9413682706573321,
+      "class_count_cv": 0.523450093132096
+    }
+  },
+  "exact_duplicate_groups": []
+}

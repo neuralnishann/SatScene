@@ -10,9 +10,9 @@ import threading
 
 import torch
 import yaml
-import objc
 
 try:
+    import objc
     from AppKit import (
         NSApplication, NSApplicationActivationPolicyRegular, NSBackingStoreBuffered,
         NSBox, NSBoxCustom, NSButton, NSColor, NSFont, NSImage,
@@ -714,7 +714,7 @@ class DesktopController(NSObject):
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run the native macOS SatScene window")
-    parser.add_argument("--config", default="configs/default.yaml")
+    parser.add_argument("--config", required=True)
     checkpoint_group = parser.add_mutually_exclusive_group()
     checkpoint_group.add_argument("--checkpoint", default=None)
     checkpoint_group.add_argument(

@@ -1,0 +1,11 @@
+{
+  "root": "data/Remote Sensing Data.v2i.yolov8",
+  "split_image_counts": {
+    "train": 700,
+    "valid": 200,
+    "test": 100
+  },
+  "exact_duplicate_groups_cross_or_within_split": [],
+  "cross_split_perceptual_duplicates": [],
+  "threshold_hamming_distance": 8
+}

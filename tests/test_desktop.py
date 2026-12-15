@@ -1,3 +1,10 @@
+import sys
+
+import pytest
+
+if sys.platform != "darwin":
+    pytest.skip("the native desktop interface requires macOS/PyObjC", allow_module_level=True)
+
 from satscene import desktop
 from satscene.desktop import DesktopController, analyze_comparison
 

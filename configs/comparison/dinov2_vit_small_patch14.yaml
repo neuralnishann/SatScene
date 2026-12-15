@@ -1,0 +1,30 @@
+seed: 42
+data:
+  root: data/Remote Sensing Data.v2i.yolov8
+  img_size: 224
+  val_split: valid
+  augmentation:
+    horizontal_flip_p: 0.5
+    vertical_flip_p: 0.5
+    rotate90_p: 0.75
+    color_jitter_p: 0.5
+    blur_p: 0.2
+model:
+  name: vit_small_patch14_dinov2.lvd142m
+  pretrained: true
+train:
+  epochs: 25
+  batch_size: 16
+  num_workers: 2
+  class_weighted_loss: true
+  balanced_sampling: false
+  loss: cross_entropy
+  selection_metric: val_macro_f1
+optim:
+  backbone_lr: 1.0e-5
+  head_lr: 3.0e-4
+  weight_decay: 0.05
+  warmup_epochs: 1
+  warmup_start_factor: 0.1
+output:
+  dir: runs/dinov2_vit_small

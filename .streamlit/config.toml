@@ -1,0 +1,11 @@
+# SatScene Workbench theme — deep-space navy with satellite-blue accents.
+[theme]
+base = "dark"
+primaryColor = "#58bef5"
+backgroundColor = "#0d1522"
+secondaryBackgroundColor = "#16202f"
+textColor = "#e8eef6"
+borderColor = "#2a3849"
+
+[client]
+toolbarMode = "minimal"
