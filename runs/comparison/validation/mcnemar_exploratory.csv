@@ -1,0 +1,4 @@
+model_a,model_b,a_only_correct,b_only_correct,discordant,p_value,evidence_note
+convnextv2_tiny,swinv2_tiny_window8,12,9,21,0.6636238098144531,exploratory: validation also used for checkpoint/model selection
+convnextv2_tiny,dinov2_vit_small,13,9,22,0.5234670639038086,exploratory: validation also used for checkpoint/model selection
+swinv2_tiny_window8,dinov2_vit_small,13,12,25,1.0,exploratory: validation also used for checkpoint/model selection

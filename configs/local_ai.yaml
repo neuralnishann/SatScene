@@ -1,0 +1,16 @@
+# Local agentic AI configuration (Apple Silicon / MLX)
+#
+# The model lives INSIDE the project directory (`models/<name>/`) so analysis
+# runs entirely on this Mac with no API calls. Edit `model_path` (or use the
+# Workbench AI-analyst panel) to point at a different local model.
+#
+# Qwen2.5-VL-7B-Instruct 4-bit provides the larger multimodal agent while
+# remaining practical on Apple Silicon. It is considerably larger than the
+# former 3B text/VL pair and is the single multimodal model used by the app.
+provider: local_mlx
+model_type: vlm
+model_path: models/qwen2.5-vl-7b-instruct-4bit
+hf_repo: mlx-community/Qwen2.5-VL-7B-Instruct-4bit
+max_tokens: 1500
+temperature: 0.3
+agent_max_steps: 5

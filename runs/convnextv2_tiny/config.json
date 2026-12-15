@@ -3,11 +3,33 @@
   "pretrained": true,
   "seed": 42,
   "img_size": 224,
-  "epochs": 10,
+  "epochs": 25,
   "batch_size": 16,
-  "learning_rate": 0.0003,
-  "weight_decay": 0.0001,
+  "num_workers": 2,
+  "learning_rate": 0.0001,
+  "backbone_lr": 0.0001,
+  "head_lr": 0.0001,
+  "weight_decay": 0.001,
+  "recipe": "standard",
+  "target_mode": "hard",
+  "loss": "cross_entropy",
+  "class_weighted_loss": false,
+  "balanced_sampling": false,
+  "augmentation": {
+    "horizontal_flip_p": 0.5,
+    "vertical_flip_p": 0.5,
+    "rotate90_p": 0.5,
+    "color_jitter_p": 0.3,
+    "blur_p": 0.2
+  },
+  "clean_ambiguity_filter": false,
+  "train_images_used": 700,
+  "ambiguity_entropy_threshold": null,
+  "warmup_epochs": 3,
+  "early_stopping": true,
+  "early_stopping_patience": 4,
   "selection_metric": "val_macro_f1",
+  "config_path": "configs/comparison/convnextv2_tiny.yaml",
   "class_names": [
     "Agriculture",
     "Airport",
@@ -23,5 +45,6 @@
     "Port",
     "Railway",
     "River"
-  ]
+  ],
+  "data_root": "data/Remote Sensing Data.v2i.yolov8"
 }

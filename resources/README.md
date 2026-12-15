@@ -74,9 +74,9 @@ repository root with `pip install -r requirements.txt`.
 | [Gradio](https://www.gradio.app/) | Local prediction interface |
 | [Kaggle API](https://github.com/Kaggle/kaggle-api) | Dataset download support |
 
-The optional `dev` extra in `pyproject.toml` provides pytest; the `presentation` extra
-provides python-pptx. macOS additionally installs the Cocoa bridge specified in the
-dependency manifests.
+The optional `dev` extra in `pyproject.toml` provides pytest, and the `data` extra
+provides the Kaggle CLI for downloading the dataset. macOS additionally installs the
+Cocoa bridge specified in the dependency manifests.
 
 ## Project metadata
 

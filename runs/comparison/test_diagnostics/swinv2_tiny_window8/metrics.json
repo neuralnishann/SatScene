@@ -1,0 +1,29 @@
+{
+  "run": "swinv2_tiny_window8",
+  "n": 100,
+  "loss": 1.1396374555770308,
+  "accuracy": 0.8,
+  "accuracy_ci95_wilson": [
+    0.7111690380734977,
+    0.8666340774409013
+  ],
+  "stratified_bootstrap_ci95": {
+    "accuracy": [
+      0.73,
+      0.86
+    ],
+    "macro_f1": [
+      0.6239210241819707,
+      0.7527479451765167
+    ],
+    "balanced_accuracy": [
+      0.6427651862026863,
+      0.7630799755799755
+    ]
+  },
+  "balanced_accuracy": 0.7038156288156289,
+  "macro_f1": 0.6935487528344672,
+  "weighted_f1": 0.7983603174603175,
+  "ece_top_label": 0.1658765912055969,
+  "multiclass_brier_score": 0.3351679187720808
+}

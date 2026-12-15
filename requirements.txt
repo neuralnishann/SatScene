@@ -1,3 +1,5 @@
+# Portable runtime requirements (minimum versions, not an exact lock).
+# Install development tools separately with: python -m pip install -e '.[dev]'
 torch>=2.1
 timm>=0.9
 albumentations>=1.4
@@ -11,4 +13,7 @@ tqdm
 gradio>=4.0
 pillow>=9
 pyobjc-framework-Cocoa>=10; sys_platform == "darwin"
+# Workbench extras (map + GUI) are optional:
+#   pip install -e '.[workbench]'  (rasterio, streamlit, folium, streamlit-folium)
+# Kaggle CLI is needed only for scripts/download_data.sh.
 kaggle

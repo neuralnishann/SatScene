@@ -1,6 +1,6 @@
-"""Held-out evaluation:  ``python -m satscene.evaluate --config configs/default.yaml --split test``
+"""Held-out evaluation with an explicit model configuration.
 
-Writes ``<output.dir>/metrics_<split>.json`` and ``confusion_<split>.png``.
+Writes ``<output.dir>/<split>/metrics.json`` and ``confusion.png``.
 Prediction CSVs store image paths relative to the configured dataset root.
 Run this ONCE on the test split after model selection is finished.
 """
@@ -20,21 +20,29 @@ import numpy as np
 import seaborn as sns
 import torch
 import torch.nn as nn
-import yaml
 from sklearn.metrics import balanced_accuracy_score, classification_report, confusion_matrix
 
+from .config import load_config
 from .data import make_loader
 from .labels import collect_split, read_class_names
 from .metrics import calibration_summary, multiclass_brier_score, wilson_interval
 from .model import build_model, checkpoint_metadata, load_checkpoint
+from .plot_style import BLUE, GRAY, configure_plot_style, save_rgb_png
 from .runtime import best_device
+
+configure_plot_style()
 
 
 def _dataset_relative_image_path(image_path: str, dataset_root: str) -> str:
     return Path(image_path).relative_to(Path(dataset_root)).as_posix()
 
 
-def _evaluate_checkpoint(cfg: dict, split: str, checkpoint: str, out_dir: str, device) -> None:
+def _split_output_dir(run_dir: str, split: str) -> Path:
+    split_dir = "validation" if split == "valid" else split
+    return Path(run_dir) / split_dir
+
+
+def _evaluate_checkpoint(cfg: dict, split: str, checkpoint: str, run_dir: str, device) -> None:
     root = cfg["data"]["root"]
     metadata = checkpoint_metadata(checkpoint)
     dataset_names = read_class_names(os.path.join(root, "data.yaml"))
@@ -83,11 +91,12 @@ def _evaluate_checkpoint(cfg: dict, split: str, checkpoint: str, out_dir: str, d
         "per_class": {c: rep[c] for c in class_names},
         "calibration_bins": calibration["bins"],
     }
-    os.makedirs(out_dir, exist_ok=True)
-    with open(os.path.join(out_dir, f"metrics_{split}.json"), "w") as fh:
+    split_dir = _split_output_dir(run_dir, split)
+    os.makedirs(split_dir, exist_ok=True)
+    with open(split_dir / "metrics.json", "w") as fh:
         json.dump(metrics, fh, indent=2)
 
-    with open(os.path.join(out_dir, f"predictions_{split}.csv"), "w", newline="") as fh:
+    with open(split_dir / "predictions.csv", "w", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=["image", "true_class", "predicted_class", "confidence", "correct"])
         writer.writeheader()
         for path, true_id, pred_id, prob in zip(ix.paths, y_true, y_pred, y_prob):
@@ -109,19 +118,25 @@ def _evaluate_checkpoint(cfg: dict, split: str, checkpoint: str, out_dir: str, d
         ax.set_xlabel("Predicted class"); ax.set_ylabel("True class")
         ax.tick_params(axis="x", labelrotation=50); ax.tick_params(axis="y", labelrotation=0)
     f1s = [rep[c]["f1-score"] for c in class_names]
-    axes[1, 0].barh(class_names, f1s, color="#4472C4")
+    axes[1, 0].barh(class_names, f1s, color=BLUE)
     axes[1, 0].set_xlim(0, 1); axes[1, 0].set_xlabel("F1 score")
     axes[1, 0].set_title("Per-class F1 (show support in report)")
     bins = calibration["bins"]
     if bins:
-        axes[1, 1].plot([b["confidence"] for b in bins], [b["accuracy"] for b in bins], "o-", label="Model")
-    axes[1, 1].plot([0, 1], [0, 1], "--", color="gray", label="Perfect calibration")
+        axes[1, 1].plot(
+            [b["confidence"] for b in bins],
+            [b["accuracy"] for b in bins],
+            "o-",
+            color=BLUE,
+            label="Model",
+        )
+    axes[1, 1].plot([0, 1], [0, 1], "--", color=GRAY, label="Perfect calibration")
     axes[1, 1].set(xlim=(0, 1), ylim=(0, 1), xlabel="Mean confidence", ylabel="Empirical accuracy",
                    title=f"Reliability diagram (ECE={calibration['ece']:.3f})")
     axes[1, 1].legend()
     fig.suptitle(f"Held-out {split} evaluation · n={n} · accuracy={k/n:.3f} · macro-F1={metrics['macro_f1']:.3f}")
     fig.tight_layout()
-    fig.savefig(os.path.join(out_dir, f"confusion_{split}.png"), dpi=200)
+    save_rgb_png(fig, split_dir / "confusion.png", dpi=200)
     plt.close(fig)
     print(f"{model_name} ({checkpoint})")
     print(f"{split}: acc={k/n:.4f} (95% CI {lo:.3f}-{hi:.3f}), "
@@ -131,7 +146,7 @@ def _evaluate_checkpoint(cfg: dict, split: str, checkpoint: str, out_dir: str, d
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--config", default="configs/default.yaml")
+    ap.add_argument("--config", required=True)
     ap.add_argument("--split", default="test", choices=["valid", "test"])
     checkpoint_group = ap.add_mutually_exclusive_group()
     checkpoint_group.add_argument("--checkpoint", default=None)
@@ -144,29 +159,28 @@ def main() -> None:
     ap.add_argument(
         "--output-dir",
         default=None,
-        help="output directory for one checkpoint (defaults to config output.dir)",
+        help="run directory for one checkpoint (defaults to config output.dir)",
     )
     args = ap.parse_args()
-    with open(args.config, encoding="utf-8") as fh:
-        cfg = yaml.safe_load(fh)
+    cfg = load_config(args.config)
 
     if args.checkpoints and args.output_dir:
         ap.error("--output-dir cannot be used with --checkpoints; each model writes beside its checkpoint")
     if args.checkpoints:
         checkpoints = args.checkpoints
-        output_dirs = [str(Path(checkpoint).resolve().parent) for checkpoint in checkpoints]
-        if len(set(output_dirs)) != len(output_dirs):
+        run_dirs = [str(Path(checkpoint).resolve().parent) for checkpoint in checkpoints]
+        if len(set(run_dirs)) != len(run_dirs):
             ap.error("the three checkpoints must be in separate directories to avoid overwriting outputs")
     else:
-        output_dir = args.output_dir or cfg["output"]["dir"]
-        checkpoints = [args.checkpoint or os.path.join(output_dir, "best_model.pth")]
-        output_dirs = [output_dir]
+        run_dir = args.output_dir or cfg["output"]["dir"]
+        checkpoints = [args.checkpoint or os.path.join(run_dir, "best_model.pth")]
+        run_dirs = [run_dir]
 
     device = best_device()
-    for checkpoint, output_dir in zip(checkpoints, output_dirs):
+    for checkpoint, run_dir in zip(checkpoints, run_dirs):
         if not Path(checkpoint).is_file():
             raise SystemExit(f"Checkpoint not found: {checkpoint}")
-        _evaluate_checkpoint(cfg, args.split, checkpoint, output_dir, device)
+        _evaluate_checkpoint(cfg, args.split, checkpoint, run_dir, device)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,48 @@
+.git
+.venv
+.pytest_cache
+__pycache__
+*.py[cod]
+models
+paper
+docs
+.DS_Store
+
+# Large local datasets, run artifacts, and model caches (Compose mounts these at runtime)
+data/
+runs/
+iodata/
+notebooks/
+results/
+scripts/
+tests/
+configs/
+resources/
+.cache/
+.torch/
+
+# Credentials should never enter the Docker build context
+**/.env
+**/.env.*
+!**/.env.example
+**/secrets.toml
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Local editor metadata
+.idea/
+.vscode/
+.agents/
+.claude/
+.codex/
+.streamlit/
+
+# Generated document/build output
+*.aux
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.synctex.gz

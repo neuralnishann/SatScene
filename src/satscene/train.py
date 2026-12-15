@@ -1,4 +1,4 @@
-"""Training entry point: ``python -m satscene.train --config configs/default.yaml``.
+"""Training entry point requiring a model-specific configuration file.
 
 For a minibatch of B logits z_i and class labels y_i, the default objective is
 mean multiclass cross-entropy:
@@ -10,20 +10,26 @@ See docs/MATHEMATICAL_METHODS.md for the complete objective and optimizer notes.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import platform
 import random
+import subprocess
+import sys
 import time
 
 import numpy as np
 import torch
 import torch.nn as nn
 import yaml
+import timm
 from torch import optim
 from torch.amp import GradScaler, autocast
 from tqdm import tqdm
 from sklearn.metrics import balanced_accuracy_score, f1_score
 
+from .config import early_stopping_patience, load_config, warmup_epochs
 from .data import make_loader
 from .labels import class_distribution, collect_split, inverse_frequency_weights, read_class_names
 from .model import build_model, count_params_m, finetuning_param_groups, save_checkpoint
@@ -107,12 +113,56 @@ def build_lr_scheduler(optimizer, epochs, warmup_epochs=0, warmup_start_factor=0
     )
 
 
+def _git_commit() -> str | None:
+    try:
+        return subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=os.getcwd(), stderr=subprocess.DEVNULL, text=True
+        ).strip()
+    except (subprocess.SubprocessError, FileNotFoundError):
+        return None
+
+
+def _dataset_digest(root: str) -> str:
+    """Hash dataset label files and relative image paths, without loading images."""
+    digest = hashlib.sha256()
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames.sort()
+        for filename in sorted(filenames):
+            path = os.path.join(dirpath, filename)
+            if filename.startswith("."):
+                continue
+            rel = os.path.relpath(path, root).replace(os.sep, "/")
+            digest.update(rel.encode("utf-8"))
+            with open(path, "rb") as fh:
+                for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                    digest.update(chunk)
+    return digest.hexdigest()
+
+
+def run_environment(seed: int, cfg: dict) -> dict:
+    """Compact provenance block retained in every history JSON."""
+    return {
+        "seed": seed,
+        "python": sys.version.split()[0],
+        "platform": platform.platform(),
+        "torch": torch.__version__,
+        "timm": timm.__version__,
+        "git_commit": _git_commit(),
+        "dataset_digest_sha256": _dataset_digest(cfg["data"]["root"]),
+    }
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--config", default="configs/default.yaml")
+    ap.add_argument("--config", required=True)
+    ap.add_argument("--seed", type=int, default=None, help="override the seed in the config")
+    ap.add_argument("--output-dir", default=None, help="override the run output directory")
     args = ap.parse_args()
-    with open(args.config) as fh:
-        cfg = yaml.safe_load(fh)
+    cfg = load_config(args.config)
+    if args.seed is not None:
+        cfg["seed"] = args.seed
+    if args.output_dir is not None:
+        cfg["output"]["dir"] = args.output_dir
 
     set_seed(cfg["seed"])
     device = best_device()
@@ -160,13 +210,17 @@ def main() -> None:
     backbone_lr = float(oc.get("backbone_lr", base_lr))
     head_lr = float(oc.get("head_lr", base_lr))
     weight_decay = float(oc["weight_decay"])
+    print(
+        f"Configured learning rates for {cfg['model']['name']}: "
+        f"backbone={backbone_lr:.1e}, head={head_lr:.1e}"
+    )
     optimizer = optim.AdamW(
         finetuning_param_groups(model, backbone_lr, head_lr, weight_decay)
     )
     scheduler = build_lr_scheduler(
         optimizer,
         epochs=int(tc["epochs"]),
-        warmup_epochs=int(oc.get("warmup_epochs", 0)),
+        warmup_epochs=warmup_epochs(cfg),
         warmup_start_factor=float(oc.get("warmup_start_factor", 0.1)),
         min_lr=float(oc.get("min_lr", 0.0)),
     )
@@ -179,9 +233,9 @@ def main() -> None:
     selection_metric = tc.get("selection_metric", "val_macro_f1")
     if selection_metric not in {"val_acc", "val_macro_f1", "val_balanced_acc"}:
         raise ValueError("train.selection_metric must be val_acc, val_macro_f1, or val_balanced_acc")
-    early_stopping_patience = tc.get("early_stopping_patience")
-    if early_stopping_patience is not None and int(early_stopping_patience) < 1:
-        raise ValueError("train.early_stopping_patience must be positive or null")
+    stopping_patience = early_stopping_patience(cfg)
+    if stopping_patience is not None and stopping_patience < 1:
+        raise ValueError("train.early_stopping.patience must be positive when early stopping is enabled")
     early_stopping_min_delta = float(tc.get("early_stopping_min_delta", 0.0))
     if early_stopping_min_delta < 0:
         raise ValueError("train.early_stopping_min_delta must be non-negative")
@@ -237,22 +291,23 @@ def main() -> None:
             epochs_without_improvement += 1
         scheduler.step()
         epochs_completed = epoch
-        if (
-            early_stopping_patience is not None
-            and epochs_without_improvement >= int(early_stopping_patience)
-        ):
+        if stopping_patience is not None and epochs_without_improvement >= stopping_patience:
             print(
                 f"Early stopping after {epoch} epochs: {selection_metric} did not "
-                f"improve for {early_stopping_patience} consecutive epochs."
+                f"improve for {stopping_patience} consecutive epochs."
             )
             break
 
-    with open(os.path.join(out_dir, "history.json"), "w") as fh:
+    training_dir = os.path.join(out_dir, "training")
+    os.makedirs(training_dir, exist_ok=True)
+    with open(os.path.join(training_dir, "history.json"), "w") as fh:
         json.dump({"history": history, "best_val_acc": best_acc, "best_score": best_score,
                    "selection_metric": selection_metric, "best_epoch": best_epoch,
                    "epochs_completed": epochs_completed,
                    "stopped_early": epochs_completed < int(tc["epochs"]),
-                   "class_names": class_names, "seconds": time.time() - t0, "config": cfg}, fh, indent=2)
+                   "class_names": class_names, "seconds": time.time() - t0,
+                   "environment": run_environment(cfg["seed"], cfg),
+                   "config": cfg}, fh, indent=2)
     print(f"Best {selection_metric} {best_score:.4f} at epoch {best_epoch} (val acc {best_acc:.2f}%)")
 
 
