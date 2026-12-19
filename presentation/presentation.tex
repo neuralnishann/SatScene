@@ -1,12 +1,13 @@
-% SatScene HW2 supervisor update, designed for a 7-minute presentation.
-% Build from this directory:
-%   latexmk -pdf -interaction=nonstopmode presentation.tex
+% SatScene HW2 supervisor presentation
+% 7-minute black-and-white Beamer deck.
+% Build: latexmk -pdf -interaction=nonstopmode presentation.tex
 %
-% Timing guide (approximately 7:00 total):
-%   1 Title 0:15 | 2 HW1 baseline 0:45 | 3 Motivation 0:35
-%   4 Architecture 0:55 | 5 Analyst 0:50 | 6 Geospatial 0:45
-%   7 Platform 0:45 | 8 Validation 0:50 | 9 Test & limits 0:45
-%  10 Summary / next steps 0:35
+% Talk timing (7:00 total):
+% 1 Title 0:15 | 2 Supervisor feedback 0:35 | 3 HW1 foundation 0:45
+% 4 Solution architecture 0:55 | 5 Interactive GUI 0:55
+% 6 Task workflows 0:50 | 7 Qwen analyst 0:50
+% 8 Review and explainability 0:45 | 9 Current results 0:45
+% 10 Summary and next steps 0:25
 
 \documentclass[aspectratio=169,10pt]{beamer}
 \usepackage[T1]{fontenc}
@@ -21,7 +22,7 @@
 \usepackage{amsmath}
 \usetikzlibrary{arrows.meta,positioning,fit,calc}
 
-% Plain black-and-white academic style.
+% Minimal monochrome academic theme.
 \usetheme{default}
 \setbeamercolor{normal text}{fg=black,bg=white}
 \setbeamercolor{structure}{fg=black}
@@ -44,7 +45,7 @@
 \setbeamertemplate{footline}{%
   \leavevmode\hbox{%
     \begin{beamercolorbox}[wd=.78\paperwidth,ht=2.5ex,dp=1ex,leftskip=1em]{author in head/foot}
-      \scriptsize SatScene \quad | \quad HW2 progress update
+      \scriptsize SatScene \quad | \quad HW2 supervisor update
     \end{beamercolorbox}%
     \begin{beamercolorbox}[wd=.22\paperwidth,ht=2.5ex,dp=1ex,rightskip=1em plus1fil]{date in head/foot}
       \scriptsize \insertframenumber/\inserttotalframenumber
@@ -53,29 +54,29 @@
   \vskip0.2ex\hbox{\rule{\paperwidth}{0.3pt}}%
 }
 
-\newcommand{\smallnote}[1]{{\scriptsize\itshape #1}}
-\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
-\newcommand{\source}[1]{\vspace{0.12em}{\raggedleft\tiny Source: #1\par}}
+\newcommand{\smallnote}[1]{\parbox{0.97\linewidth}{\centering\scriptsize\itshape #1}}
+\newcommand{\source}[1]{\vspace{0.12em}\parbox{0.97\linewidth}{\raggedleft\fontsize{5.5}{6.2}\selectfont Repository source: \texttt{\detokenize{#1}}\par}}
+\newcommand{\statusdone}{\textbf{IMPLEMENTED}}
 \newcommand{\metric}[2]{\begin{minipage}{\linewidth}\centering{\scriptsize\bfseries #1}\\[-0.05em]{\Large\bfseries #2}\end{minipage}}
-\newcommand{\tightlist}{\setlength{\itemsep}{0.35em}\setlength{\parskip}{0pt}}
+\newcommand{\tightlist}{\setlength{\itemsep}{0.34em}\setlength{\parskip}{0pt}}
 
 \title{SatScene}
-\subtitle{From satellite scene classification to geospatial decision support}
+\subtitle{A practical interactive platform for satellite imagery analysis}
 \author{S M Gazzali Arafat Nishan}
 \institute{Faculty of Computer Science, HSE University\\Geospatial Data Science\\Supervisor: Prof. Ramon Antonio Rodriges Zalipynis}
 \date{HW2 Progress Presentation | December 2026}
 
 \begin{document}
 
-% 1 | 0:15. Open with one sentence: HW1 built the classifier; HW2 built the workflow around it.
+% 1 | 0:15. Open with the central message: HW2 is the application and workflow layer.
 \begin{frame}[plain]
   \vspace{0.35cm}
   \rule{\linewidth}{0.8pt}
-  \vspace{0.75cm}
-  {\small\bfseries HW2 DEVELOPMENT UPDATE}\\[0.35cm]
+  \vspace{0.72cm}
+  {\small\bfseries HOMEWORK 2 \; | \; PROJECT PROGRESS}\\[0.35cm]
   {\fontsize{34}{38}\selectfont\bfseries SatScene}\\[0.2cm]
-  {\Large From scene classification to satellite imagery intelligence}\\[0.55cm]
-  {\normalsize A 7-minute progress review: HW1 baseline, HW2 system development, results, and next steps}\\[0.85cm]
+  {\Large A practical interactive platform for satellite imagery analysis}\\[0.55cm]
+  {\normalsize Responding to the recommendation to focus the project on specific tasks and build a powerful interactive GUI.}\\[0.85cm]
   \textbf{S M Gazzali Arafat Nishan}\\
   Faculty of Computer Science, HSE University\\
   Supervisor: Prof. Ramon Antonio Rodriges Zalipynis
@@ -84,258 +85,231 @@
   \small December 2026
 \end{frame}
 
-% 2 | 0:45. Do not explain every metric. Establish the baseline and move on.
-\begin{frame}{HW1 baseline: a 14-class satellite scene classifier}
+% 2 | 0:35. Make the supervisor's recommendation the narrative hinge.
+\begin{frame}{Supervisor recommendation and my HW2 response}
+  \begin{quote}
+    \large \textquotedblleft Great! Quite impressive work with the utilization of real-world data. Next steps can include focusing on specific areas, tasks, or building a powerful interactive GUI.\textquotedblright
+  \end{quote}
+  \vspace{0.25em}
+  \rule{\linewidth}{0.4pt}
+  \vspace{0.25em}
+  \textbf{My response in HW2}\\[0.2em]
+  \begin{itemize}\tightlist
+    \item I selected the interactive GUI direction and developed SatScene Studio as the main analyst workspace.
+    \item I added focused geospatial workflows: area-of-interest analysis, date comparison, and monitoring screens.
+    \item I connected image classification, YOLO detection, saved analysis context, and a local Qwen vision-language analyst.
+  \end{itemize}
+  \centering\bfseries HW2 shifts the project from \textquotedblleft predict a class\textquotedblright to \textquotedblleft inspect, map, compare, and review an area.\textquotedblright
+\end{frame}
+
+% 3 | 0:45. Short HW1 recap; don't spend time repeating the original model study.
+\begin{frame}{HW1 foundation: scene classification from overhead RGB imagery}
   \begin{columns}[T,onlytextwidth]
-    \column{0.56\textwidth}
-      \textbf{Problem}\\[-0.1em]
-      Predict one of 14 scene categories from an overhead RGB image.\\[0.35em]
-      \textbf{Dataset}
+    \column{0.54\textwidth}
+      \textbf{Initial task}
       \begin{itemize}\tightlist
-        \item 1,000 images: 700 train, 200 validation, 100 test.
-        \item Labels derived from YOLO annotations using the most frequent object class.
-        \item No CRS, coordinates, geotransform, or multispectral bands in the source JPEGs.
-        \item Training class imbalance was approximately 6.9:1.
+        \item Classify an RGB image into 14 land-use / scene classes.
+        \item Dataset: 1,000 images with 700 / 200 / 100 train, validation, and test splits.
+        \item Convert object annotations to one image label using the most frequent YOLO class.
+        \item Compare ConvNeXtV2-Tiny, SwinV2-Tiny, and DINOv2 ViT-S/14.
       \end{itemize}
-    \column{0.40\textwidth}
-      \textbf{Models compared}
+    \column{0.42\textwidth}
+      \textbf{What HW1 delivered}
       \begin{itemize}\tightlist
-        \item ConvNeXtV2-Tiny
-        \item SwinV2-Tiny
-        \item DINOv2 ViT-S/14
+        \item Fine-tuned classifier checkpoints.
+        \item Ranked top-3 predictions and confidence.
+        \item Low-confidence review flag.
+        \item Initial local image-upload interface.
       \end{itemize}
       \vspace{0.25em}
-      \textbf{HW1 test results as presented}
-      \scriptsize
-      \begin{tabular}{lrr}
-        \toprule
-        Model & Accuracy & Macro-F1\\
-        \midrule
-        ConvNeXtV2 & \textbf{86.0\%} & \textbf{0.783}\\
-        SwinV2 & 80.0\% & 0.758\\
-        DINOv2 & 41.0\% & 0.340\\
-        \bottomrule
-      \end{tabular}
-      \vspace{0.2em}
-      \smallnote{HW1 slide results, 100 test images.}
+      \smallnote{HW1 established the classification engine. HW2 builds the analyst product around it.}
   \end{columns}
-  \source{Submitted HW1 presentation, pages 2--10}
+  \source{README.md, Sections 1--5; submitted HW1 presentation}
 \end{frame}
 
-% 3 | 0:35. Explain the engineering motivation, not a long list of shortcomings.
-\begin{frame}{Why HW2 expanded beyond classification}
-  \begin{columns}[T,onlytextwidth]
-    \column{0.48\textwidth}
-      \textbf{What the HW1 baseline could do}
-      \begin{itemize}\tightlist
-        \item Classify one image.
-        \item Return top-3 classes and confidence.
-        \item Flag low-confidence predictions.
-      \end{itemize}
-    \column{0.48\textwidth}
-      \textbf{What an analyst workflow also needs}
-      \begin{itemize}\tightlist
-        \item Process many images or a georeferenced area.
-        \item See where predictions occur on a map.
-        \item Compare dates and review uncertain tiles.
-        \item Inspect visual evidence alongside model outputs.
-      \end{itemize}
-  \end{columns}
-  \vspace{0.55em}
-  \rule{\linewidth}{0.4pt}\\[0.35em]
-  \centering\large\bfseries HW2 turns a model demonstration into an integrated, reviewable decision-support platform.
-\end{frame}
-
-% 4 | 0:55. Walk through the three aligned layers: development, runtime, analyst.
-\begin{frame}{HW2 implemented: end-to-end solution architecture}
+% 4 | 0:55. Main solution architecture, with user experience emphasized.
+\begin{frame}{HW2 solution architecture: one engine, multiple analyst workflows}
   \centering
   \begin{tikzpicture}[
-    node distance=0.55cm and 0.55cm,
-    box/.style={draw=black,rounded corners=1pt,align=center,text width=3.45cm,minimum height=0.85cm,font=\scriptsize,inner sep=4pt},
+    node distance=0.42cm and 0.45cm,
+    box/.style={draw=black,rounded corners=1pt,align=center,text width=2.85cm,minimum height=0.78cm,font=\scriptsize,inner sep=4pt},
+    wide/.style={draw=black,rounded corners=1pt,align=center,text width=3.8cm,minimum height=0.8cm,font=\scriptsize,inner sep=4pt},
     arr/.style={-{Latex[length=2mm]},thick}
   ]
-    % Development layer
-    \node[box] (data) {DATA\\YOLO images, boxes, and class labels};
-    \node[box,right=of data] (training) {MODEL DEVELOPMENT\\ConvNeXtV2, SwinV2, DINOv2, YOLO};
-    \node[box,right=of training] (artifacts) {MODEL ARTEFACTS\\checkpoints, configs, metrics};
-    \draw[arr] (data)--(training); \draw[arr] (training)--(artifacts);
+    \node[box] (data) {REAL INPUTS\\RGB / GeoTIFF\\place or AOI};
+    \node[box,right=of data] (engine) {MODEL SERVICES\\ScenePredictor + YOLO\\classification / detection};
+    \node[box,right=of engine] (det) {ANALYSIS OUTPUTS\\tile maps / confidence\\date-share screen};
+    \draw[arr] (data)--(engine); \draw[arr] (engine)--(det);
 
-    % Runtime layer
-    \node[box,below=0.75cm of data] (predict) {INFERENCE ENGINE\\registry, preprocessing, calibration, review flags};
-    \node[box,right=of predict] (geo) {GEO + DETECTION\\AOI tiles, date comparison, YOLO regions};
-    \node[box,right=of geo] (apps) {APPLICATIONS\\FastAPI Studio, Streamlit Workbench, CLI};
-    \draw[arr] (predict)--(geo); \draw[arr] (geo)--(apps);
+    \node[wide,below=0.63cm of engine] (studio) {FASTAPI STUDIO\\Dashboard / Model Lab / Analysis\\Detection / Satellite Analyst};
+    \node[wide,left=0.48cm of studio] (workbench) {STREAMLIT WORKBENCH\\Project / Batch / Map\\Review / AI Analyst};
+    \node[wide,right=0.48cm of studio] (cli) {CLI / BATCH\\scriptable inference\\and exports};
+    \draw[arr] (engine.south) -- ++(0,-0.28) -| (workbench.north);
+    \draw[arr] (det.south) -- ++(0,-0.28) -| (studio.north);
+    \draw[arr] (engine.south) -- ++(0,-0.28) -| (cli.north);
 
-    % Analyst layer
-    \node[box,below=0.75cm of predict] (evidence) {EVIDENCE ASSEMBLY\\selected image + model outputs + session context};
-    \node[box,right=of evidence] (qwen) {LOCAL QWEN2.5-VL\\visual chat and analysis context};
-    \node[box,right=of qwen] (human) {HUMAN REVIEW\\verify, correct, and decide};
-    \draw[arr] (evidence)--(qwen); \draw[arr] (qwen)--(human);
+    \node[wide,below=0.62cm of studio] (qwen) {LOCAL QWEN2.5-VL\\selected image + model evidence\\active AOI session context};
+    \node[wide,below=0.45cm of qwen] (review) {HUMAN REVIEW\\verify / accept / fix / reject / export};
+    \draw[arr] (studio.south) -- (qwen.north);
+    \draw[arr] (qwen.south) -- (review.north);
   \end{tikzpicture}
-  \par\vspace{0.35em}
-  \smallnote{Development / runtime / analyst workflow.}
+  \vspace{0.3em}
+  \smallnote{Studio and Workbench call shared project services.\\Qwen is an optional local vision-language runtime on Apple Silicon.}
 \end{frame}
 
-% 5 | 0:50. This is the chosen HW2 natural-language analyst task.
-\begin{frame}{HW2 implemented: local satellite imagery analyst}
+% 5 | 0:55. Most important response: what the interactive GUI offers.
+\begin{frame}{The interactive GUI is now the centre of the project}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.53\textwidth}
+      \centering
+      \begin{tikzpicture}[x=1cm,y=1cm, every node/.style={font=\scriptsize}]
+        \draw[line width=0.7pt] (0,0) rectangle (6.0,4.35);
+        \draw[line width=0.6pt] (0,0) rectangle (1.38,4.35);
+        \node[font=\tiny\bfseries] at (0.69,4.02) {SATSCENE};
+        \draw (0.15,3.75)--(1.23,3.75);
+        \foreach \y/\label in {3.38/Dashboard,2.88/Model Lab,2.38/Analysis,1.88/Detection,1.38/Analyst,0.88/Review} {
+          \draw (0.12,\y-0.16) rectangle (1.26,\y+0.16);
+          \node at (0.69,\y) {\label};
+        }
+        \node[anchor=west,font=\bfseries] at (1.62,4.00) {STUDIO WORKSPACE};
+        \draw (1.62,3.12) rectangle (3.50,3.72);
+        \draw (3.72,3.12) rectangle (5.78,3.72);
+        \node at (2.56,3.51) {KPIs};
+        \node at (2.56,3.28) {Sessions};
+        \node at (4.75,3.51) {Model runs};
+        \node at (4.75,3.28) {Class mix};
+        \draw (1.62,0.62) rectangle (5.78,2.88);
+        \node[anchor=west,font=\bfseries] at (1.82,2.62) {LIVE ANALYSIS};
+        \draw (1.82,1.08) rectangle (3.20,2.32);
+        \node at (2.51,1.72) {Image};
+        \draw (3.42,1.08) rectangle (5.56,2.32);
+        \node at (4.49,1.88) {Class prediction};
+        \node at (4.49,1.55) {Confidence / review};
+      \end{tikzpicture}
+      \smallnote{Schematic of the implemented Studio layout, not an application screenshot.}
+    \column{0.44\textwidth}
+      \textbf{FastAPI Studio}
+      \begin{itemize}\tightlist
+        \item Dashboard and Model Lab: KPIs, training curves, class metrics, confusion views.
+        \item Analysis: live upload, evaluation, AOI map, date comparison.
+        \item Detection: YOLO regions over the selected image.
+        \item Satellite Imagery Analyst: image-aware multi-turn chat.
+        \item Agent Context: inspect the information sent to the assistant.
+      \end{itemize}
+      \vspace{0.1em}
+      \textbf{Streamlit Workbench}\\[-0.05em]
+      \small Project / Batch / Map / Review / AI Analyst.
+  \end{columns}
+  \source{src/webapp/static/index.html; src/satscene/workbench.py; docs/WORKBENCH.md}
+\end{frame}
+
+% 6 | 0:50. Task-focused workflows directly answer the supervisor's other suggestion.
+\begin{frame}{Focused tasks: from an area on the map to a reviewable result}
+  \begin{enumerate}\tightlist
+    \item \textbf{Choose an area:} search a place, enter a bounding box, upload a GeoTIFF, or use the built-in demo.
+    \item \textbf{Prepare imagery:} fetch RGB satellite tiles or read raster bands, then tile the AOI with configurable size and stride.
+    \item \textbf{Classify and map:} run the shared scene predictor for each tile; render class and confidence views.
+    \item \textbf{Review and export:} inspect flagged tiles, create an AOI briefing, and download map / tabular outputs.
+  \end{enumerate}
+  \vspace{0.18em}
+  \textbf{Four implemented monitoring programs}
+  \begin{center}
+    \scriptsize\begin{tabularx}{\linewidth}{>{\centering\arraybackslash}X>{\centering\arraybackslash}X>{\centering\arraybackslash}X>{\centering\arraybackslash}X}
+      \toprule
+      Coastal and hydro & Urban and infrastructure & Agriculture and vegetation & Hazard screening\\
+      \bottomrule
+    \end{tabularx}
+  \end{center}
+  \smallnote{Two-date comparison reports changes in predicted class shares. It is a screening workflow, not pixel-level change segmentation.}
+  \source{src/satscene/geo.py; src/satscene/usecases.py; src/satscene/webserver.py}
+\end{frame}
+
+% 7 | 0:50. Describe the AI integration honestly and concretely.
+\begin{frame}{Natural-language satellite imagery analyst with local Qwen}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.47\textwidth}
+      \textbf{Evidence supplied to Qwen}
+      \begin{itemize}\tightlist
+        \item The image selected by the analyst, or a selected AOI tile.
+        \item Classifier result, top-3 scores, and review flag.
+        \item YOLO candidate labels, confidence, and pixel boxes.
+        \item Optional session context: class mix, confidence, flags, and run metadata.
+      \end{itemize}
+    \column{0.49\textwidth}
+      \textbf{Analyst interactions}
+      \begin{itemize}\tightlist
+        \item Describe visible land cover and structures.
+        \item Explain or challenge a scene prediction.
+        \item Review whether detector labels match visible evidence.
+        \item Ask follow-up questions about the same image.
+        \item Inspect tool traces and active context.
+      \end{itemize}
+  \end{columns}
+  \vspace{0.3em}
+  \textbf{Implementation:} Qwen2.5-VL-7B-Instruct via MLX on Apple Silicon; Studio streams chat and resolves managed image references on the server.
+  \smallnote{Runs natively on Apple Silicon. Docker Studio is CPU-based and does not include MLX/Qwen. Visual observations remain advisory.}
+  \source{src/satscene/agentic.py; src/satscene/webserver.py; configs/local_ai.yaml}
+\end{frame}
+
+% 8 | 0:45. Show that this is a responsible analyst system, not a black-box chat demo.
+\begin{frame}{Traceability, review, and explainability}
   \begin{columns}[T,onlytextwidth]
     \column{0.49\textwidth}
-      \textbf{Inputs to the analyst}
+      \textbf{Persistence and human review}
       \begin{itemize}\tightlist
-        \item Selected image or saved AOI tile.
-        \item Classifier prediction, top-3 scores, and review flag.
-        \item YOLO candidate labels and bounding boxes.
-        \item Optional AOI class mix, confidence, and change summary.
+        \item Studio DuckDB stores sessions, tile predictions, and analyst corrections.
+        \item Workbench .satproj uses SQLite for images, predictions, and correction history.
+        \item Corrections are separate from predictions; they do not silently overwrite model output.
+        \item Analyst-corrected labels can be exported as a future retraining manifest.
       \end{itemize}
     \column{0.47\textwidth}
-      \textbf{What Qwen contributes}
+      \textbf{Quality inspection tools}
       \begin{itemize}\tightlist
-        \item Natural-language description of visible features.
-        \item Comparison of visual observations with model predictions.
-        \item Explanations of uncertainty and possible mismatches.
-        \item Follow-up conversation about the same selected image.
+        \item Grad-CAM overlays for model-attention diagnostics.
+        \item Per-class precision, recall, F1, and confusion views.
+        \item Confidence calibration and risk-coverage analysis.
+        \item Dataset split and duplicate audits.
+        \item CSV, GeoJSON, and georeferenced raster exports.
       \end{itemize}
   \end{columns}
-  \vspace{0.55em}
-  \rule{\linewidth}{0.4pt}\\[0.3em]
-  \textbf{Runtime:} Qwen2.5-VL-7B-Instruct through MLX on native Apple Silicon.\\
-  \textbf{Guardrail:} predictions and boxes are model outputs, not verified ground truth.
+  \smallnote{Grad-CAM is a diagnostic visualization, not proof of causal reasoning. Correction records are not automatic retraining.}
+  \source{src/satscene/geodb.py; src/satscene/project.py; src/satscene/explain.py; src/satscene/diagnostics.py}
 \end{frame}
 
-% 6 | 0:45. Explain the GIS extension with one clear input-process-output sequence.
-\begin{frame}{HW2 implemented: geospatial analysis workflows}
-  \centering
-  \begin{tikzpicture}[
-    node distance=0.5cm and 0.45cm,
-    p/.style={draw=black,align=center,text width=2.55cm,minimum height=1.0cm,font=\small,inner sep=5pt},
-    a/.style={-{Latex[length=2mm]},thick}
-  ]
-    \node[p] (input) {GeoTIFF or fetched RGB imagery\\with AOI bounds};
-    \node[p,right=of input] (tiles) {Tile generation\\configurable size and stride};
-    \node[p,right=of tiles] (classify) {Shared classifier\\per-tile predictions};
-    \node[p,right=of classify] (outputs) {GIS outputs\\class raster, confidence, CSV, GeoJSON};
-    \draw[a] (input)--(tiles); \draw[a] (tiles)--(classify); \draw[a] (classify)--(outputs);
-  \end{tikzpicture}
-  \vspace{0.65em}
-  \begin{columns}[T,onlytextwidth]
-    \column{0.48\textwidth}
-      \textbf{AOI analysis}
-      \begin{itemize}\tightlist
-        \item Classify tiles and map predicted scene classes.
-        \item Preserve source CRS and transform in raster products.
-        \item Export tile coordinates and confidence for review.
-      \end{itemize}
-    \column{0.48\textwidth}
-      \textbf{Date comparison}
-      \begin{itemize}\tightlist
-        \item Compare pixel-aligned before/after rasters.
-        \item Report changes in predicted class shares.
-        \item Warn when tiling settings are not comparable.
-      \end{itemize}
-  \end{columns}
-  \smallnote{Class-share deltas are screening indicators, not pixel-level change segmentation.}
-\end{frame}
-
-% 7 | 0:45. Name the applications and persistence functions without narrating every tab.
-\begin{frame}{HW2 implemented: applications, persistence, and review}
-  \begin{columns}[T,onlytextwidth]
-    \column{0.49\textwidth}
-      \textbf{User-facing applications}
-      \begin{itemize}\tightlist
-        \item \textbf{FastAPI Studio:} browser interface, classification, detection, AOI, comparison, dashboard, chat.
-        \item \textbf{Streamlit Workbench:} batch inference, mapping, project review, and AI-assisted summaries.
-        \item \textbf{CLI:} scriptable batch and tiled inference.
-      \end{itemize}
-    \column{0.47\textwidth}
-      \textbf{Supporting capabilities}
-      \begin{itemize}\tightlist
-        \item DuckDB stores Studio sessions, tile predictions, and corrections.
-        \item Workbench project files store analyst review decisions.
-        \item Grad-CAM creates diagnostic explanation overlays.
-        \item Use-case rules flag coastal, urban, agriculture, and hazard screening patterns.
-      \end{itemize}
-  \end{columns}
-  \vspace{0.4em}
-  \textbf{Deployment boundary:} Docker serves CPU Studio; the local MLX/Qwen runtime is native Apple Silicon only.
-\end{frame}
-
-% 8 | 0:50. Explain that this is a newer per-model recipe, not a controlled HW1-vs-HW2 gain.
-\begin{frame}{Model update: architecture-specific training recipes}
+% 9 | 0:45. Keep the numbers honest and explicitly distinguish the archived current run.
+\begin{frame}{Current saved model results and experimental limitations}
   \small
-  \begin{tabularx}{\linewidth}{lrrrr}
-    \toprule
-    Model & Input & Backbone LR & Weight decay & Validation accuracy / Macro-F1\\
-    \midrule
-    ConvNeXtV2-Tiny & 224 & $1\times10^{-4}$ & $10^{-3}$ & \textbf{80.0\% / 0.799}\\
-    SwinV2-Tiny & 256 & $3\times10^{-4}$ & $10^{-4}$ & 78.5\% / 0.781\\
-    DINOv2 ViT-S/14 & 224 & $1\times10^{-5}$ & 0.05 & 78.0\% / 0.772\\
-    \bottomrule
-  \end{tabularx}
-  \vspace{0.5em}
-  \begin{itemize}\tightlist
-    \item Recipes now use architecture-specific settings; DINOv2 uses a lower backbone rate, separate head rate, and class-weighted loss.
-    \item Validation checkpoint selection uses macro-F1; calibration temperatures are saved and applied by the shared predictor.
-    \item Current validation top-3 accuracy is 92--93.5\% across the three saved runs.
-  \end{itemize}
-  \smallnote{Repository validation artifacts; one seed per model. Not a controlled rerun of HW1.}
-
-\end{frame}
-
-% 9 | 0:45. Be explicit that test has been inspected, and the sample is small.
-\begin{frame}{Current saved test results and what they do not prove}
-  \centering
   \begin{tabular}{lrrrr}
     \toprule
-    Model & Accuracy & Macro-F1 & Balanced acc. & ECE\\
+    Model & Val. acc. & Val. macro-F1 & Test acc. & Test macro-F1\\
     \midrule
-    ConvNeXtV2-Tiny & \textbf{88.0\%} & \textbf{0.803} & \textbf{0.812} & \textbf{0.049}\\
-    SwinV2-Tiny & 80.0\% & 0.694 & 0.704 & 0.166\\
-    DINOv2 ViT-S/14 & 80.0\% & 0.737 & 0.733 & 0.067\\
+    ConvNeXtV2-Tiny & \textbf{80.0\%} & \textbf{0.799} & \textbf{88.0\%} & \textbf{0.803}\\
+    SwinV2-Tiny & 78.5\% & 0.781 & 80.0\% & 0.694\\
+    DINOv2 ViT-S/14 & 78.0\% & 0.772 & 80.0\% & 0.737\\
     \bottomrule
   \end{tabular}
-  \vspace{0.45em}
-  \begin{columns}[T,onlytextwidth]
-    \column{0.49\textwidth}
-      \textbf{Quality work added}
-      \begin{itemize}\tightlist
-        \item Split and label audits.
-        \item Exact and perceptual duplicate checks.
-        \item Per-class, calibration, confusion, and risk-coverage diagnostics.
-      \end{itemize}
-    \column{0.47\textwidth}
-      \textbf{Remaining limitations}
-      \begin{itemize}\tightlist
-        \item Only 100 test images and one training seed per model.
-        \item Proxy labels are not verified scene truth.
-        \item The supplied test split has already been used; a new blind test set is needed.
-        \item No geographic transfer claim is supported by the JPEG benchmark.
-      \end{itemize}
-  \end{columns}
-  \smallnote{Current saved repository test artifacts. Do not interpret differences from HW1 figures as a controlled gain.}
-
+  \vspace{0.5em}
+  \begin{itemize}\tightlist
+    \item Current repository artefacts use architecture-specific recipes and one recorded seed per model.
+    \item The 100-image test split has already been evaluated; it is not a blind final test set.
+    \item Dominant-object image labels are proxy labels, and the benchmark JPEGs do not establish geographic generalization.
+    \item HW1 submitted test values came from an earlier run/configuration; the current saved results must not be presented as a controlled HW1-to-HW2 gain.
+  \end{itemize}
+  \smallnote{Source: saved per-run validation metrics and test diagnostics in the repository.}
 \end{frame}
 
-% 10 | 0:35. Make completed HW2 engineering work explicit.
-\begin{frame}{HW2 progress: implemented so far}
-  \textbf{Completed and integrated in the repository}
+% 10 | 0:25. Explicitly close by mapping work to supervisor feedback.
+\begin{frame}{How HW2 addresses the recommendation}
   \begin{itemize}\tightlist
-    \item \textbf{Inference:} shared engine, registry, calibrated scores, top-3 output, and low-confidence review.
-    \item \textbf{Geospatial:} AOI tile classification, map-ready GeoTIFF/CSV/GeoJSON outputs, and date-to-date screening.
-    \item \textbf{Applications:} FastAPI Studio, Streamlit Workbench, CLI, DuckDB sessions, and analyst correction records.
-    \item \textbf{Explainability:} Grad-CAM overlays, per-class diagnostics, calibration, risk-coverage, and monitoring flags.
-    \item \textbf{Local AI analyst:} Qwen2.5-VL image chat, reusable image follow-ups, session context, and explicit classifier/YOLO evidence in image-specific prompts.
+    \item \textbf{Real-world data:} place-based satellite imagery acquisition, GeoTIFF AOIs, and georeferenced map outputs.
+    \item \textbf{Specific tasks:} AOI screening, two-date class-share comparison, and four monitoring programs: coastal / hydro, urban / infrastructure, agriculture / vegetation, and hazard.
+    \item \textbf{Interactive GUI:} Studio dashboard, Model Lab, Analysis, Detection, Satellite Imagery Analyst, and Agent Context; plus Workbench Project, Batch, Map, and Review.
   \end{itemize}
-  \vspace{0.2em}
-  \textbf{Still to do}
-  \begin{itemize}\tightlist
-    \item Run regression tests and evaluate answer grounding on a curated image set.
-    \item Add manually verified labels, a new geographic test set, and multi-seed experiments.
-  \end{itemize}
-  \smallnote{The analyst prompt, frontend evidence handoff, and regression-test updates have now been merged into main.}
-  \vspace{0.15em}
-  \rule{\linewidth}{0.4pt}\\[0.25em]
-  \centering\Large\bfseries Thank you.\\[0.1em]
-  \normalsize Questions and feedback
+  \vspace{0.35em}
+  \rule{\linewidth}{0.4pt}\\[0.2em]
+  \textbf{Next steps:} evaluate full workflows on curated AOIs, collect verified scene labels, test Qwen answer grounding, repeat experiments across seeds, and measure target-device latency.
+  \vfill
+  \centering\Large\bfseries Thank you. Questions and feedback.
 \end{frame}
 
 \end{document}
