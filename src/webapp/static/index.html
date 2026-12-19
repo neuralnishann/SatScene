@@ -81,8 +81,8 @@
       <p class="text-[10px] tracking-[0.2em] text-sky-300 font-bold uppercase">satellite scene intelligence</p>
       <h2 class="text-3xl font-extrabold my-1.5">SatScene Studio</h2>
       <p class="text-sky-100/80 text-sm max-w-3xl leading-relaxed">Upload imagery, run live
-        classification &amp; object detection with local AI, and chat with an on-device
-        multimodal agent — no data leaves your Mac.</p>
+        classification &amp; object detection, then ask the Satellite Imagery Analyst
+        natural-language questions about visual evidence and model predictions.</p>
     </header>
     <div class="workspace-toolbar">
       <label class="run-picker">
@@ -99,7 +99,7 @@
           <span class="agent-state-dot"></span>
           {{ agent.loaded ? (agent.multimodal ? 'Vision agent ready' : 'Agent ready') : 'Agent loading' }}
         </span>
-        <button class="toolbar-chat" @click="view = 'chat'">✦ Open agent chat</button>
+        <button class="toolbar-chat" @click="view = 'chat'">✦ Open satellite analyst</button>
       </div>
     </div>
 
@@ -697,9 +697,9 @@
     <section v-show="view === 'chat'" class="animate-fade-in max-w-5xl">
       <div class="chat-heading">
         <div>
-          <p class="text-[10px] tracking-[0.18em] text-sky-300 font-bold uppercase">On-device analyst</p>
-          <h2 class="text-xl font-bold mb-1">Agent chat</h2>
-          <p class="text-sm text-slate-400">Ask about your analysis or attach an image for a visual read.</p>
+          <p class="text-[10px] tracking-[0.18em] text-sky-300 font-bold uppercase">Satellite scene intelligence</p>
+          <h2 class="text-xl font-bold mb-1">Satellite Imagery Analyst</h2>
+          <p class="text-sm text-slate-400">Ask natural-language questions about visible features, scene predictions, YOLO regions and AOI results.</p>
         </div>
         <div class="flex items-center gap-2">
           <span class="agent-state" :class="{ 'is-ready': agent.loaded }">
@@ -716,9 +716,9 @@
            @drop.prevent="chatDragging = false; onChatDrop($event.dataTransfer.files)">
         <div id="chat-log" class="chat-transcript" aria-live="polite" aria-label="Conversation">
           <p v-if="!messages.length" class="text-slate-500 text-sm">
-            Ask about your current analysis, or attach a satellite image and ask the agent to inspect it.</p>
+            Attach a satellite image or select a classified result. Ask what is visible, why a scene was predicted, or whether the model evidence matches the image.</p>
           <div v-for="(m, i) in visibleMessages" :key="i" class="bubble" :class="m.role">
-            <span class="message-author">{{ m.role === 'user' ? 'You' : 'SatScene agent' }}</span>
+            <span class="message-author">{{ m.role === 'user' ? 'You' : 'SatScene analyst' }}</span>
             <img v-if="m.image" :src="m.image" class="chat-image" :alt="m.imageLabel || 'Image attached to chat'">
             <span v-if="m.imageLabel" class="image-filename">{{ m.imageLabel }}</span>
             <div v-if="m.text" class="whitespace-pre-wrap">{{ m.text }}<span v-if="m.streaming" class="stream-caret" aria-label="Generating"></span></div>
@@ -854,6 +854,6 @@
                  hover:scale-110 transition-transform">✦</button>
 </div>
 </div>
-<script src="/static/app.js?v=0.9.18"></script>
+<script src="/static/app.js?v=0.9.19"></script>
 </body>
 </html>
