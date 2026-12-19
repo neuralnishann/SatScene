@@ -58,3 +58,8 @@ dist/
 /*.log
 /*.out
 /*.synctex.gz
+
+# Keep presentation sources and the compiled PDF; ignore other folder contents
+/presentation/*
+!/presentation/*.tex
+!/presentation/*.pdf
