@@ -1084,86 +1084,10 @@
 }
 
 .chat-suggestions {
-    display: grid;
-    gap: 7px;
-}
-
-.chat-question-list {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
-}
-
-.chat-question {
-    position: relative;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    min-width: 0;
-    min-height: 38px;
-    padding: 8px 10px;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: rgba(7, 14, 23, 0.78);
-    color: var(--text-dim);
-    font: 11px/1.45 var(--mono);
-    text-align: left;
-    cursor: pointer;
-    transition: border-color 0.15s, color 0.15s, background 0.15s;
-}
-
-.chat-question:hover:not(:disabled),
-.chat-question:focus-visible:not(:disabled) {
-    border-color: var(--cyan);
-    background: rgba(22, 57, 73, 0.72);
-    color: var(--text);
-    outline: none;
-}
-
-.chat-question:disabled {
-    opacity: 0.48;
-    cursor: not-allowed;
-}
-
-.chat-question-text {
-    min-width: 0;
-}
-
-.chat-question-action {
-    flex: 0 0 auto;
-    color: var(--cyan);
-    font-size: 9px;
-    letter-spacing: 0.08em;
-    opacity: 0.72;
-}
-
-.chat-question-prompt {
-    position: absolute;
-    z-index: 40;
-    bottom: calc(100% + 7px);
-    left: 0;
-    display: none;
-    width: min(390px, calc(100vw - 48px));
-    padding: 10px 12px;
-    border: 1px solid var(--line-strong);
-    border-radius: 6px;
-    background: #07111c;
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.48);
-    color: var(--text);
-    font: 11px/1.55 var(--mono);
-    white-space: normal;
-    pointer-events: none;
-}
-
-.chat-question:nth-child(even) .chat-question-prompt {
-    right: 0;
-    left: auto;
-}
-
-.chat-question:hover:not(:disabled) .chat-question-prompt,
-.chat-question:focus-visible:not(:disabled) .chat-question-prompt {
-    display: block;
+    gap: 6px;
 }
 
 .chat-context-line {
@@ -1175,22 +1099,12 @@
 }
 
 .suggestion-label {
+    margin-right: 2px;
     font-family: var(--mono);
     font-size: 9.5px;
     letter-spacing: 0.14em;
     text-transform: uppercase;
     color: var(--text-faint);
-}
-
-@media (max-width: 640px) {
-    .chat-question-list {
-        grid-template-columns: minmax(0, 1fr);
-    }
-
-    .chat-question:nth-child(even) .chat-question-prompt {
-        right: auto;
-        left: 0;
-    }
 }
 
 .chat-composer {
