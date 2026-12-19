@@ -104,39 +104,110 @@ does not claim ownership of them.
 
 ### 1.1 End-to-end project pipeline
 
-SatScene now has distinct research, inference, geospatial, and assistant paths. The
-classifier training/comparison algorithms below describe the image-level benchmark;
-they are not the complete runtime application.
+SatScene separates model development from inference and analyst workflows. The
+research path trains image-level classifiers from proxy labels, while the detector
+is trained separately on the original YOLO bounding-box annotations. At runtime,
+the shared inference engine feeds the CLI, Streamlit Workbench, and FastAPI Studio.
+The Satellite Imagery Analyst combines selected imagery with available model outputs
+and session context to produce advisory, human-reviewable explanations.
 
 ```text
-YOLO dataset (images + object boxes)
-  ├─ Research classification path
-  │    boxes → dominant-object image labels → train/validation/test splits
-  │    → ConvNeXtV2 / SwinV2 / DINOv2 fine-tuning
-  │    → validation-selected classifier checkpoints + evaluation artifacts
-  └─ Object-detection path
-       YOLO boxes → separate YOLO detector training → per-image boxes/classes
+                         DATA AND MODEL DEVELOPMENT
+                         ==========================
 
-Classifier checkpoints in runs/
-  → registry (explicit run, or validation-metric-based auto-selection)
-  → shared ScenePredictor (resize/normalize → raw + calibrated scores
-    → top-3 report + low-confidence review flag)
-      ├─ single-image and batch CLI / browser clients
-      ├─ Streamlit Workbench → GeoTIFF tiling, map products, .satproj review
-      └─ FastAPI Studio + single-page frontend → API, AOI, comparison,
-         detection, dashboard, chat, GeoJSON, DuckDB sessions/reviews
+YOLO dataset export
+(images + object bounding boxes + class IDs)
+       |
+       +-----------------------------------+
+       |                                   |
+       v                                   v
+IMAGE-LEVEL CLASSIFICATION             OBJECT DETECTION
+       |                                   |
+dominant-object proxy label           original YOLO boxes/classes
+       |                                   |
+train / validation / test splits      YOLO detector training
+       |                                   |
+       v                                   v
+ConvNeXtV2-Tiny                       detector checkpoint
+SwinV2-Tiny                           (runs/detector/)
+DINOv2 ViT-S/14
+       |
+validation-selected checkpoints
++ evaluation / calibration artifacts
+       |
+       +-------------------------------+
+                                       |
+                                       v
+                              RUNTIME MODEL REGISTRY
+                              =====================
+                         explicit run or auto-selection
+                                       |
+                                       v
+                              SHARED INFERENCE ENGINE
+                         resize / normalize / predict
+                         raw + calibrated class scores
+                         top-3 classes + review flag
+                                       |
+              +------------------------+------------------------+
+              |                        |                        |
+              v                        v                        v
+         CLI / batch             STREAMLIT WORKBENCH        FASTAPI STUDIO
+                                -------------------        --------------
+                                batch classification       single-page web UI
+                                GeoTIFF tiling / AOI       image classification
+                                map products               YOLO detection
+                                date comparison            AOI / date comparison
+                                .satproj review            DuckDB sessions
+                                analyst corrections        GeoJSON / review
+                                                           |
+                                                           v
+                                             SATELLITE IMAGERY ANALYST
+                                             ========================
+                                             selected image or AOI tile
+                                                       |
+                                  +--------------------+-------------------+
+                                  |                    |                   |
+                                  v                    v                   v
+                             image pixels        classifier output    YOLO output
+                                                  top-k / scores       boxes / labels
+                                  |                    |                   |
+                                  +--------------------+-------------------+
+                                                       |
+                                             active session context
+                                       class mix / confidence / flags /
+                                            change and run metadata
+                                                       |
+                                                       v
+                                             LOCAL QWEN2.5-VL-7B
+                                               via MLX on Apple
+                                                       |
+                                                       v
+                                             grounded natural-language
+                                             explanation and caveats
+                                                       |
+                                                       v
+                                             analyst review / decision
+                                             (no automatic label edits
+                                               or GIS modifications)
 
-Optional assistant: local Qwen2.5-VL-7B via MLX on Apple Silicon
-  → ChatIntentAgent routes each question without a model call
-  → ChatEvidenceAgent fetches at most two targeted local observations
-  → ChatClassificationAgent runs the selected scene checkpoint on an attached
-    image only when the analyst explicitly requests a classification
-  → QwenResponseAgent makes one grounded streaming answer call
-  → short history and output budgets keep ordinary questions responsive
-
-Deployment: Docker Compose serves the CPU Studio API on port 8000;
-  bind-mounted data/ and runs/ keep inputs, checkpoints, and outputs on the host.
+DEPLOYMENT
+----------
+Native Apple Silicon: Studio + local MLX/Qwen vision-language assistant.
+Docker Compose: CPU Studio API; MLX/Qwen is not included in the container.
 ```
+
+**Analyst evidence flow:** The user attaches an image or selects a classified image
+or AOI tile. Studio resolves the managed image reference on the server and supplies
+the image to Qwen. When available, classifier scores, YOLO candidate regions, and
+aggregate session statistics are added as separate context. Session-level statistics
+are not assumed to describe an individual attached image. Qwen's response is advisory:
+visual observations, model predictions, and uncertainty should remain distinguishable,
+and an analyst must verify important conclusions.
+
+**Important distinction:** The image-level classifier is trained using dominant-object
+proxy labels derived from YOLO annotations. The separate detector predicts annotated
+regions. Neither output is verified ground truth, and detector boxes should not be
+interpreted as a complete inventory of real-world objects.
 
 ### Docker Studio quick start
 
