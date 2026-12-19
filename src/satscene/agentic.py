@@ -375,8 +375,6 @@ class AnalysisToolkit:
     project_path: str | None = None
     vision_fn: Callable[[str, str], str] | None = None
     """Optional visual Q&A callback: (question, image_path) -> answer."""
-    image_classifier_fn: Callable[[str], dict[str, Any]] | None = None
-    """Optional selected scene classifier: image path -> compact prediction."""
 
     _vision_cache: dict[tuple[str, str], str] = field(default_factory=dict)
 
@@ -418,14 +416,7 @@ class AnalysisToolkit:
                 {"item": self._row_label(r),
                  "class": r["predicted_class"],
                  "confidence": round(r["confidence"], 3),
-                 "flagged": bool(r.get("low_confidence")),
-                 "center_xy": [r["center_x"], r["center_y"]]
-                 if "center_x" in r and "center_y" in r else None,
-                 "crs": r.get("crs") or self.summary.get("crs"),
-                 "top_alternatives": [
-                     {"class": name, "score": round(float(score), 3)}
-                     for name, score in (r.get("top_k") or [])[:3]
-                 ]}
+                 "flagged": bool(r.get("low_confidence"))}
                 for r in candidates[:limit]
             ],
         }
@@ -460,7 +451,6 @@ class AnalysisToolkit:
             "n": len(rows),
             "correct": correct,
             "accuracy": round(correct / len(rows), 4),
-            "accuracy_scope": "this labeled evaluation only; not unlabeled imagery",
             "per_class_accuracy": {
                 name: {"correct": bucket[0], "total": bucket[1],
                        "accuracy": round(bucket[0] / bucket[1], 3)}
@@ -484,113 +474,21 @@ class AnalysisToolkit:
                 name: {"tiles": count, "share": round(count / total, 4)}
                 for name, count in sorted(counts.items(), key=lambda kv: -kv[1])
             },
-            "share_denominator": "tile predictions; not land area",
-            "overlapping_tiles": bool(
-                isinstance(self.summary.get("tile_size"), int)
-                and isinstance(self.summary.get("stride"), int)
-                and self.summary["stride"] < self.summary["tile_size"]),
         })
 
     def tool_tile_details(self, args: dict) -> str:
         class_filter = args.get("class")
-        limit = max(1, min(24, int(args.get("limit", 12))))
+        limit = int(args.get("limit", 12))
         rows = self.summary.get("tile_rows", [])
         if class_filter:
             rows = [row for row in rows if row["predicted_class"] == class_filter]
         rows = sorted(rows, key=lambda row: row.get("confidence", 1.0))[:limit]
-        return [{
-            "item": self._row_label(row),
-            "tile_window_px": {key: row[key] for key in ("col", "row", "width", "height")
-                               if key in row},
-            "predicted_class": row["predicted_class"],
-            "confidence_score": round(float(row["confidence"]), 3),
-            "low_confidence_flag": bool(row.get("low_confidence")),
-            "center_xy": [row["center_x"], row["center_y"]]
-            if "center_x" in row and "center_y" in row else None,
-            "coordinate_reference_system": row.get("crs") or self.summary.get("crs"),
-            "top_alternatives": [
-                {"class": name, "score": round(float(score), 3)}
-                for name, score in (row.get("top_k") or [])[:3]
-            ],
-        } for row in rows]
-
-    def tool_spatial_context(self, _args: dict) -> dict[str, Any]:
-        """Spatial metadata with explicit CRS and safe coordinate semantics."""
-        summary = self.summary
-        crs_text = summary.get("crs")
-        crs_kind, units = None, None
-        if crs_text:
-            try:
-                from rasterio.crs import CRS
-
-                crs = CRS.from_user_input(crs_text)
-                crs_kind = "geographic" if crs.is_geographic else (
-                    "projected" if crs.is_projected else "other")
-                units = sorted({axis.unit_name for axis in crs.axis_info
-                                if axis.unit_name})
-            except Exception:
-                crs_kind = "unknown"
-        raw_bounds = summary.get("bounds")
-        if raw_bounds is None:
-            raw_bounds = (summary.get("provenance") or {}).get("bounds")
-        extent = None
-        if isinstance(raw_bounds, (list, tuple)) and len(raw_bounds) == 4:
-            extent = {
-                "minimum_x": raw_bounds[0], "minimum_y": raw_bounds[1],
-                "maximum_x": raw_bounds[2], "maximum_y": raw_bounds[3],
-                "coordinate_reference_system": crs_text,
-            }
-        rows = summary.get("tile_rows") or []
-        example_center = None
-        if rows and "center_x" in rows[0] and "center_y" in rows[0]:
-            example_center = {
-                "x": rows[0]["center_x"], "y": rows[0]["center_y"],
-                "coordinate_reference_system": rows[0].get("crs") or crs_text,
-            }
-        tile_size, stride = summary.get("tile_size"), summary.get("stride")
-        return {
-            "source": summary.get("raster") or summary.get("raster_label"),
-            "location": summary.get("location"),
-            "coordinate_reference_system": crs_text,
-            "crs_kind": crs_kind,
-            "coordinate_units": units,
-            "extent_in_source_crs": extent,
-            "raster_dimensions_pixels": [summary.get("width"), summary.get("height")]
-            if summary.get("width") is not None and summary.get("height") is not None else None,
-            "pixel_size_in_crs_units": summary.get("resolution"),
-            "tile_grid": {
-                "tile_count": summary.get("tiles"),
-                "window_size_pixels": tile_size,
-                "stride_pixels": stride,
-                "overlap_pixels": max(0, tile_size - stride)
-                if isinstance(tile_size, int) and isinstance(stride, int) else None,
-            },
-            "example_tile_center": example_center,
-            "interpretation_limits": [
-                "Coordinates are x,y in the stated CRS; do not call them longitude/latitude unless the CRS is geographic.",
-                "Class counts are counts of tile predictions, not land-area percentages.",
-                "Each tile gets one scene label; the class map paints that label over the tile and is not pixel-level segmentation.",
-            ],
-        }
-
-    def tool_class_guide(self, args: dict) -> dict[str, Any]:
-        """Explain dataset labels without presenting them as observed ground truth."""
-        from .knowledge import lookup
-
-        requested = args.get("class")
-        names = ([str(requested)] if requested else
-                 list(self.summary.get("class_names") or self.summary.get("per_class", {})))
-        if not names:
-            return {"available": False, "note": "No class list is available in this session."}
-        return {
-            "label_source": "dataset class vocabulary and curated domain notes",
-            "class_notes": [
-                {"class": name, "category": lookup(name)[0],
-                 "possible_follow_up": lookup(name)[1]}
-                for name in names[:14]
-            ],
-            "caveat": "These notes explain label names; they do not prove that a tile contains the class or that a suggested indicator was measured.",
-        }
+        return [
+            {"item": self._row_label(r), "class": r["predicted_class"],
+             "confidence": round(r["confidence"], 3), "flagged": r.get("low_confidence"),
+             "center": [r["center_x"], r["center_y"]] if "center_x" in r else None}
+            for r in rows
+        ]
 
     def tool_confidence_stats(self, _args: dict) -> str:
         rows = self.summary.get("tile_rows", [])
@@ -602,7 +500,6 @@ class AnalysisToolkit:
             "min": round(min(confidences), 4) if confidences else None,
             "max": round(max(confidences), 4) if confidences else None,
             "flagged_below_threshold": flagged,
-            "interpretation": "Confidence is a model score, not measured accuracy or certainty.",
         })
 
     def tool_program_flags(self, args: dict) -> str:
@@ -872,12 +769,6 @@ class AnalysisToolkit:
                  "{}", self.tool_overview),
             Tool("class_mix", "Tile counts and share for every predicted class.", "{}",
                  self.tool_class_mix),
-            Tool("spatial_context",
-                 "Current raster CRS, extent, pixel size, tile size/stride, overlap, and example tile coordinates. Coordinates are always labeled with their CRS.",
-                 "{}", self.tool_spatial_context),
-            Tool("class_guide",
-                 "Explain the dataset scene-class labels using curated class notes. These definitions are not evidence about the current pixels.",
-                 '{"class": "Forest"}', self.tool_class_guide),
             Tool("tile_details",
                  "Per-tile rows for one class (or all), sorted least confident first.",
                  '{"class": "Forest", "limit": 12}',
@@ -1179,19 +1070,13 @@ the evidence; use numbers from tool observations and pre-fetched observations,
 never invented ones; if a question needs recorded artifacts (training,
 per-class scores, comparisons, dataset), call the matching tool first;
 predictions come from proxy labels with one seed, so hedge ranking claims;
-keep answers short. Treat each output as a scene label for a whole image or
-tile, not object detection or pixel segmentation. Tile counts are not land-area
-percentages, especially when windows overlap. State the CRS with coordinates;
-never assume x/y means longitude/latitude.
+keep answers short.
 
 Session digest:
 {digest}"""
 
 
 _INTENT_RULES: list[tuple[tuple[str, ...], str, dict[str, Any]]] = [
-    (("crs", "coordinate reference", "coordinate system", "spatial extent",
-      "bounds", "pixel size", "resolution", "tile size", "stride",
-      "tile overlap", "coordinates"), "spatial_context", {}),
     (("change", "changed", "between dates", "before and after", "temporal"),
      "change", {}),
     (("coastal", "shoreline", "hydrographic", "watershed"),
@@ -1212,19 +1097,11 @@ _INTENT_RULES: list[tuple[tuple[str, ...], str, dict[str, Any]]] = [
       "augmentation", "warmup"), "run_recipe", {}),
     (("per-class", "per class", "precision", "recall", "f1"),
      "per_class_performance", {}),
-    (("mean confidence", "average confidence", "confidence distribution",
-      "confidence range", "confidence statistics", "how confident"),
-     "confidence_stats", {}),
-    (("class mix", "class distribution", "class shares", "most common class",
-      "dominant class", "class counts"), "class_mix", {}),
-    (("which tiles", "which tile", "show tiles", "tile details", "examples",
-      "lowest confidence", "least confident"), "tile_details", {"limit": 8}),
     (("accuracy", "evaluat", "error rate", "how many were wrong",
       "how many were correct", "correctly classified"),
      "evaluation_metrics", {}),
     (("confus", "misclassif"), "class_confusion", {}),
-    (("overview", "summar", "what is this", "tell me about", "full report",
-      "deep analysis", "explain this analysis", "describe this session"),
+    (("overview", "summar", "what is this", "tell me about", "full report"),
      "overview", {}),
     (("project", "correction", "manifest", "saved session", "review queue"),
      "project_sessions", {}),
@@ -1234,8 +1111,7 @@ _INTENT_RULES: list[tuple[tuple[str, ...], str, dict[str, Any]]] = [
 ]
 
 
-def suggest_tools(user_text: str, limit: int = 2,
-                  class_names: list[str] | None = None) -> list[tuple[str, dict[str, Any]]]:
+def suggest_tools(user_text: str, limit: int = 2) -> list[tuple[str, dict[str, Any]]]:
     """Deterministic intent routing: pre-fetch the obvious tools for a question.
 
     Small models are inconsistent about calling tools on their own; scoring
@@ -1248,126 +1124,13 @@ def suggest_tools(user_text: str, limit: int = 2,
                in enumerate(_INTENT_RULES)
                if any(keyword in text for keyword in keywords)]
     matches.sort(key=lambda item: item[0])
-    selected = [(rule, dict(args)) for _index, rule, args in matches]
-    # Give a class-specific confusion question a usable argument directly;
-    # this avoids spending a Qwen turn asking the model to construct a tool call.
-    confusion_words = ("confus", "misclassif", "mistaken for", "error in")
-    if class_names and any(word in text for word in confusion_words):
-        matched_class = next((name for name in sorted(class_names, key=len, reverse=True)
-                              if name.lower() in text), None)
-        if matched_class:
-            selected = [(name, args) for name, args in selected
-                        if name != "class_confusion"]
-            selected.insert(0, ("class_confusion", {"class": matched_class}))
-    guide_words = ("class meaning", "what does", "label mean", "class definition",
-                   "class definitions", "class labels", "represent")
-    guide_request = any(word in text for word in guide_words)
-    matched_class = next((name for name in sorted(class_names or [], key=len, reverse=True)
-                          if name.lower() in text), None)
-    if guide_request and (matched_class or "class" in text or "label" in text):
-        selected = [(name, args) for name, args in selected if name != "class_guide"]
-        selected.insert(0, ("class_guide", {"class": matched_class}
-                            if matched_class else {}))
-    unique: list[tuple[str, dict[str, Any]]] = []
-    seen: set[tuple[str, str]] = set()
-    for name, args in selected:
-        key = (name, json.dumps(args, sort_keys=True))
-        if key not in seen:
-            unique.append((name, args))
-            seen.add(key)
-    return unique[:max(0, limit)]
+    return [(rule, dict(args)) for _index, rule, args in matches[:limit]]
 
 
-CHAT_ANSWER_TOKENS = 160
-"""Upper bound for one chat answer: keeps on-device replies quick to stream."""
-
-
-def _chat_token_budget(user_text: str) -> int:
-    """Keep normal turns quick; allow a little room for explicit deep asks."""
-    detail_terms = ("in detail", "deep analysis", "full report", "compare",
-                    "explain why", "step by step", "comprehensive")
-    return 320 if any(term in user_text.lower() for term in detail_terms) else CHAT_ANSWER_TOKENS
+CHAT_ANSWER_TOKENS = 320
+"""Token budget for grounded visual answers without turning chat into long reports."""
 
 _VLM_HISTORY_TURNS = 4
-
-
-class ChatIntentAgent:
-    """Fast deterministic router; never spends a Qwen generation on routing."""
-
-    @staticmethod
-    def route(user_text: str, toolkit: AnalysisToolkit,
-              history: list[dict[str, str]]) -> list[tuple[str, dict[str, Any]]]:
-        text = user_text.strip()
-        follow_up = any(term in text.lower() for term in
-                        ("what about", "and that", "why is it", "why are they",
-                         "those", "them", "there", "that result"))
-        prior = next((turn.get("content", "") for turn in reversed(history)
-                      if turn.get("role") == "user" and turn.get("content")), "")
-        routing_text = f"{prior}\n{text}" if follow_up and prior else text
-        class_names = list(toolkit.summary.get("class_names")
-                           or toolkit.summary.get("per_class", {}))
-        if not class_names:
-            class_names = list(dict.fromkeys(
-                str(row.get("predicted_class"))
-                for row in toolkit.summary.get("tile_rows", [])
-                if row.get("predicted_class")))
-        return suggest_tools(routing_text, class_names=class_names)
-
-
-class ChatEvidenceAgent:
-    """Runs at most two targeted local analysis tools before model generation."""
-
-    def __init__(self, toolkit: AnalysisToolkit):
-        self.toolkit = toolkit
-
-    def fetch(self, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], Any]:
-        observation = self.toolkit.call(name, args)
-        return {"tool": name, "prefetched": True}, observation
-
-
-class QwenResponseAgent:
-    """Builds a compact, evidence-first prompt for one local Qwen answer call."""
-
-    @staticmethod
-    def token_budget(user_text: str) -> int:
-        return _chat_token_budget(user_text)
-
-    def generate(self, chat_fn: Callable[..., str],
-                 stream_fn: Callable[..., Iterator[str]] | None,
-                 messages: list[dict[str, str]], user_text: str,
-                 images: list[str] | None) -> Iterator[str]:
-        budget = self.token_budget(user_text)
-        if stream_fn is not None:
-            yield from stream_fn(messages, max_tokens=budget, images=images)
-        else:
-            yield chat_fn(messages, max_tokens=budget, images=images).strip()
-
-
-class ChatClassificationAgent:
-    """Runs the selected scene classifier only on an explicit image request."""
-
-    _REQUESTS = (
-        "classify this image", "classify the attached image",
-        "classify this attached image", "classify this image with",
-        "run the scene classifier", "what class does the model assign",
-        "what class would the model assign", "give me the classifier prediction",
-        "top class probabilities for the attached image",
-        "what class is this image", "predict this image",
-        "what is the model prediction for this image",
-    )
-
-    def __init__(self, toolkit: AnalysisToolkit):
-        self.toolkit = toolkit
-
-    @classmethod
-    def requested(cls, user_text: str) -> bool:
-        text = user_text.lower()
-        return any(phrase in text for phrase in cls._REQUESTS)
-
-    def classify(self, image_path: str) -> dict[str, Any] | None:
-        if self.toolkit.image_classifier_fn is None:
-            return None
-        return self.toolkit.image_classifier_fn(image_path)
 
 
 def _strip_envelope(text: str) -> str:
@@ -1393,17 +1156,14 @@ def _strip_envelope(text: str) -> str:
 
 
 class ChatSession:
-    """Geospatial evidence and image classification pipeline for chat.
+    """Analyst conversation over one classification session.
 
     ``chat_fn(messages, max_tokens=None, images=None) -> str`` answers in one
     blocking call; ``stream_fn`` has the same signature but returns an
     iterator of text chunks, so an answer can be shown while it is generated.
     Multimodal models (``is_vlm``) answer directly from pre-fetched tool data
     — small vision models are unreliable at JSON tool protocols — while text
-    models keep the full tool-calling loop. The intent and evidence roles are
-    deterministic; the response role makes one Qwen call, preserving latency.
-    An optional classifier role runs only when the analyst explicitly asks to
-    classify an attached image. History is bounded before it reaches the model.
+    models keep the full tool-calling loop. History is bounded.
     """
 
     def __init__(self, chat_fn: Callable[..., str],
@@ -1413,10 +1173,6 @@ class ChatSession:
         self.chat_fn = chat_fn
         self.stream_fn = stream_fn
         self.toolkit = toolkit
-        self.intent_agent = ChatIntentAgent()
-        self.evidence_agent = ChatEvidenceAgent(toolkit)
-        self.classification_agent = ChatClassificationAgent(toolkit)
-        self.answer_agent = QwenResponseAgent()
         self.history_limit = history_limit
         self.messages: list[dict[str, str]] = []
         self.is_vlm = bool(is_vlm if is_vlm is not None
@@ -1433,19 +1189,13 @@ class ChatSession:
             "run": summary.get("run"),
             "model_name": summary.get("model_name"),
             "crs": summary.get("crs"),
-            "extent": summary.get("bounds"),
-            "location": summary.get("location"),
             "n_tiles": summary.get("tiles"),
             "class_mix": {name: f"{count} tiles ({count / total:.0%})"
                           for name, count in sorted(counts.items(),
                                                     key=lambda kv: -kv[1])},
             "flagged_tiles": flagged,
             "change_available": bool(self.toolkit.change),
-            "tile_size_px": summary.get("tile_size"),
-            "stride_px": summary.get("stride"),
-            "hint": ("For CRS/extent/tile-grid questions call spatial_context; "
-                     "for class-label meanings call class_guide. For overview "
-                     "or 'tell me about' questions call the "
+            "hint": ("For overview or 'tell me about' questions call the "
                      "overview tool; for model/training questions call "
                      "run_recipe, training_history, compare_runs, "
                      "per_class_performance, class_confusion, dataset_audit, "
@@ -1460,20 +1210,25 @@ class ChatSession:
                 .replace("{digest}", digest))
 
     _VLM_ANSWER_INSTRUCTION = (
-        "You are SatScene's satellite-analysis assistant, running on-device. "
-        "When recorded session data is provided, use only those numbers and "
-        "never invent others. When none is provided, say so and answer from "
-        "general remote-sensing knowledge. Predictions come from proxy labels "
-        "with one training seed, so avoid strong ranking claims. Lead with "
-        "the direct answer and stay concise by default. Give more detail only "
-        "when the analyst explicitly asks for a full report or explanation. "
-        "Treat each prediction as one scene label for an image or tile, not "
-        "object detection or pixel-level segmentation. Confidence is a model "
-        "score, not accuracy or certainty. Tile counts/shares are not land-area "
-        "percentages, especially when windows overlap. When using coordinates, "
-        "state their CRS and never assume x/y means longitude/latitude. Do not "
-        "claim spatial resolution or acquisition date unless the data provides it. "
-        "Do not narrate hidden reasoning.")
+        "You are SatScene's on-device Satellite Imagery Analyst. You help "
+        "people interpret overhead satellite and aerial imagery, scene "
+        "classification results, object-detection regions, and AOI summaries. "
+        "Separate what you can directly observe in the image from what the "
+        "SatScene models predict. Describe visible patterns using cautious "
+        "remote-sensing language, such as road-like linear features, building "
+        "clusters, vegetation, water, bare ground, and transport infrastructure. "
+        "Do not invent locations, coordinates, dates, dimensions, object counts, "
+        "or activities. Do not claim that a facility or object is definitively "
+        "identified when the image only supports a visual resemblance. "
+        "Classifier scores are model outputs, not guarantees of correctness. "
+        "YOLO boxes are proposed regions with predicted labels, not a verified "
+        "inventory; the project's detector labels may describe scene categories "
+        "rather than individual physical objects. Aggregate AOI/session metrics "
+        "may describe a wider area and are not automatically properties of the "
+        "attached image. State uncertainty and image-resolution limits when "
+        "relevant. Answer the question directly, then provide concise visual "
+        "evidence and model evidence when available. Do not narrate private "
+        "reasoning or produce a long report unless requested.")
 
     _TOOL_STATUS = {
         "overview": "Summarizing the current analysis…",
@@ -1493,8 +1248,6 @@ class ChatSession:
         "project_sessions": "Listing past sessions…",
         "visual_inspection": "Inspecting the image…",
         "evaluation_metrics": "Scoring this evaluation…",
-        "spatial_context": "Reading the raster CRS and tile grid…",
-        "class_guide": "Looking up the dataset label meaning…",
     }
 
     def _prefetch(self, user_text: str) -> Iterator[dict[str, Any]]:
@@ -1504,7 +1257,7 @@ class ChatSession:
         every step reports what it is doing instead of leaving the UI on
         generic thinking dots. Returns ``(trace, fetched)`` to the caller.
         """
-        tools = self.intent_agent.route(user_text, self.toolkit, self.messages[:-1])
+        tools = suggest_tools(user_text)
         labeled = any(row.get("true_class") for row in
                       self.toolkit.summary.get("tile_rows", []))
         if labeled and any(word in user_text.lower() for word in
@@ -1518,9 +1271,8 @@ class ChatSession:
         for name, args in tools:
             yield {"type": "status",
                    "message": self._TOOL_STATUS.get(name, f"Running {name}…")}
-            trace_entry, observation = self.evidence_agent.fetch(name, args)
-            fetched[name] = observation
-            trace.append(trace_entry)
+            fetched[name] = self.toolkit.call(name, args)
+            trace.append({"tool": name, "prefetched": True})
         return trace, fetched
 
     def _trim_history(self) -> None:
@@ -1540,14 +1292,6 @@ class ChatSession:
         self.messages.append({"role": "user", "content": user_text})
         yield {"type": "status", "message": "Checking the current analysis…"}
         trace, fetched = yield from self._prefetch(user_text)
-        if images and self.classification_agent.requested(user_text):
-            yield {"type": "status",
-                   "message": "Running the selected scene classifier…"}
-            prediction = self.classification_agent.classify(images[0])
-            if prediction is not None:
-                fetched["attached_image_classification"] = prediction
-                trace.append({"tool": "attached_image_classification",
-                              "prefetched": True})
         if images:
             trace.append({"tool": "visual_inspection", "prefetched": True})
         yield {"type": "trace", "trace": trace}
@@ -1555,18 +1299,23 @@ class ChatSession:
         if self.is_vlm:
             messages = self._vlm_messages(user_text, fetched, images)
             parts: list[str] = []
-            yield {"type": "status",
-                   "message": "Looking at your image…" if images
-                   else "Writing a concise answer…"}
-            for chunk in self.answer_agent.generate(
-                    self.chat_fn, self.stream_fn, messages, user_text, images):
-                if not parts:
-                    chunk = chunk.lstrip()  # skip leading whitespace chunks
-                    if not chunk:
-                        continue
-                parts.append(chunk)
-                yield {"type": "token", "text": chunk}
-            raw = "".join(parts)
+            if self.stream_fn is not None:
+                yield {"type": "status",
+                       "message": "Looking at your image…" if images
+                       else "Writing a concise answer…"}
+                for chunk in self.stream_fn(messages, max_tokens=CHAT_ANSWER_TOKENS,
+                                             images=images):
+                    if not parts:
+                        chunk = chunk.lstrip()  # skip leading whitespace chunks
+                        if not chunk:
+                            continue
+                    parts.append(chunk)
+                    yield {"type": "token", "text": chunk}
+                raw = "".join(parts)
+            else:
+                raw = self.chat_fn(messages, max_tokens=CHAT_ANSWER_TOKENS,
+                                   images=images).strip()
+                yield {"type": "token", "text": raw}
             answer = _strip_envelope(raw)
             self.messages.append({"role": "assistant", "content": answer})
             self._trim_history()
@@ -1602,39 +1351,80 @@ class ChatSession:
             if turn.get("role") in ("user", "assistant") and turn.get("content"):
                 messages.append({"role": turn["role"], "content": str(turn["content"])})
 
+        summary = self.toolkit.summary or {}
+        rows = summary.get("tile_rows") or []
+        total_tiles = int(summary.get("tiles") or len(rows) or 0)
+        per_class = summary.get("per_class") or {}
+        session_context = None
+        if total_tiles > 0 or per_class:
+            denominator = max(total_tiles, 1)
+            confidences = []
+            for row in rows:
+                try:
+                    confidences.append(float(row.get("confidence")))
+                except (TypeError, ValueError):
+                    continue
+            session_context = {
+                "run": summary.get("run"),
+                "model_name": summary.get("model_name"),
+                "crs": summary.get("crs"),
+                "tile_count": total_tiles,
+                "class_mix": {
+                    name: {
+                        "tiles": int(count),
+                        "share": round(float(count) / denominator, 3),
+                    }
+                    for name, count in sorted(
+                        per_class.items(), key=lambda item: (-item[1], item[0])
+                    )[:8]
+                },
+                "confidence": {
+                    "mean": round(sum(confidences) / len(confidences), 3)
+                    if confidences else None,
+                    "min": round(min(confidences), 3) if confidences else None,
+                    "max": round(max(confidences), 3) if confidences else None,
+                },
+                "flagged_tiles": sum(bool(row.get("low_confidence")) for row in rows),
+            }
+
         blocks = []
         if images:
-            blocks.append("The analyst attached an image to this question. "
-                          "Look at it and use what you see.")
+            blocks.append("The analyst attached a satellite or aerial image. "
+                          "Inspect the image itself; do not infer details that are "
+                          "too small or unclear to resolve.")
+        if session_context:
+            blocks.append(
+                "Current SatScene session context (aggregate context, not "
+                "necessarily specific to the attached image). Only connect "
+                "these metrics to the image if the analyst says it belongs to "
+                "this active session:\n"
+                + json.dumps(session_context, ensure_ascii=False)
+            )
         if fetched:
-            blocks.append("Local analysis evidence and lookups:\n"
-                          + self.toolkit._trim(fetched, budget=2200))
-        elif not images:
-            blocks.append("No recorded session data matched this question.")
+            blocks.append("Additional recorded analysis data:\n"
+                          + self.toolkit._trim(fetched, budget=1200))
+        elif not session_context:
+            blocks.append("No recorded classifier or AOI session data is "
+                          "available for this question.")
         blocks.append(f"Analyst question: {user_text}")
         rules = [
-            "Give the direct answer first, then at most 3 short supporting "
-            "sentences (about 80 words total); use up to 180 words only when "
-            "the analyst explicitly asks for detail or a full report.",
-            "Use only the numbers given above; never invent numbers.",
-            "A classifier prediction is one scene label for a whole image/tile, not a per-pixel map or a claim that every feature inside the tile has that label.",
-            "Confidence is not accuracy. Tile counts/shares are not land-area percentages; overlapping windows count the same ground more than once.",
+            "Answer the question directly first. Then give up to 3 concise "
+            "supporting observations and a limitation when relevant.",
+            "Keep visual observations, classifier predictions, and YOLO "
+            "detections clearly separate.",
+            "Use only supplied model numbers; never invent scores, counts, "
+            "coordinates, or measurements.",
+            "If the attached image and model outputs disagree, describe the "
+            "disagreement rather than forcing them to match.",
+            "Do not treat session-level class shares as pixel-level land-cover "
+            "percentages or as results for one image.",
+            "Do not treat detector boxes as confirmed objects or verified counts.",
         ]
-        if "spatial_context" in fetched:
-            rules.append("When stating an extent or tile coordinate, include its CRS and keep x/y order. Do not call projected coordinates longitude/latitude.")
-        if "class_guide" in fetched:
-            rules.append("Class guide text defines label vocabulary only; do not present it as a visual observation or verified ground truth.")
         if "verify_candidates" in fetched:
             rules.append("Tiles to verify are the LOWEST-confidence (flagged) "
                          "ones, never the most confident ones.")
-        if "attached_image_classification" in fetched:
-            rules.append("The attached_image_classification result comes from "
-                         "the selected local checkpoint. Report its predicted "
-                         "class, confidence score and alternatives accurately; "
-                         "compare it with visible evidence and explain any "
-                         "disagreement without treating the prediction as truth.")
         rules.append("Do not repeat the question, the rules or the data. "
-                     "Write plain text only.")
+                     "Write clear plain text.")
         blocks.append("Answer rules:\n- " + "\n- ".join(rules))
         messages.append({"role": "user", "content": "\n\n".join(blocks)})
         return messages

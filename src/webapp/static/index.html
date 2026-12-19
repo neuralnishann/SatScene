@@ -1,1691 +1,859 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <title>SatScene Studio</title>
-  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=1.0.0">
-  <link rel="stylesheet" href="/static/css/base.css?v=1.0.2">
-  <link rel="stylesheet" href="/static/css/components.css?v=1.0.5">
-  <link rel="stylesheet" href="/static/css/views.css?v=1.0.3">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SatScene Studio</title>
+<link rel="stylesheet" href="/static/app.css?v=0.9.18">
+<script>
+  window.tailwind = window.tailwind || {};
+  window.tailwind.config = {
+    theme: { extend: {
+      colors: { ink: { DEFAULT: '#0b1220', soft: '#111a2b', panel: '#0f1725' },
+                accent: '#58bef5', mint: '#7ee2b8' },
+      fontFamily: { sans: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'] },
+      animation: { 'fade-in': 'fadeIn .25s ease', 'pulse-soft': 'pulse 2s ease infinite' },
+      keyframes: { fadeIn: { from: { opacity: 0, transform: 'translateY(6px)' },
+                             to: { opacity: 1, transform: 'none' } } },
+    } } }
+</script>
+<script src="/static/vendor/tailwind.js"></script>
+<script src="/static/vendor/vue.global.prod.js"></script>
+<script src="/static/vendor/chart.umd.min.js"></script>
 </head>
+<body class="bg-ink text-slate-200 font-sans">
+<div id="app" v-cloak>
+<div class="flex min-h-screen" :class="{ 'navigation-collapsed': !navigationOpen }">
 
-<body>
+  <!-- ─── sidebar ─── -->
+  <aside class="w-64 shrink-0 border-r border-white/10 bg-[#070c15]/80 backdrop-blur
+                flex flex-col gap-5 px-4 py-5 sticky top-0 h-screen">
+    <div class="flex items-center gap-2.5">
+      <div class="text-2xl">🛰️</div>
+      <div class="sidebar-brand-copy">
+        <h1 class="font-bold text-[15px] leading-tight">SatScene <span class="text-accent">Studio</span></h1>
+        <p class="text-[10px] uppercase tracking-[0.14em] text-slate-500">local satellite intelligence</p>
+      </div>
+    </div>
 
-  <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
-    <symbol id="i-dashboard" viewBox="0 0 24 24">
-      <rect x="3" y="3" width="7" height="7" rx="1.2" />
-      <rect x="14" y="3" width="7" height="7" rx="1.2" />
-      <rect x="3" y="14" width="7" height="7" rx="1.2" />
-      <rect x="14" y="14" width="7" height="7" rx="1.2" />
-    </symbol>
-    <symbol id="i-lab" viewBox="0 0 24 24">
-      <path d="M3 12h4l2.5-7 4 14L16 12h5" />
-    </symbol>
-    <symbol id="i-analyze" viewBox="0 0 24 24">
-      <path
-        d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16" />
-      <circle cx="12" cy="12" r="3.2" />
-    </symbol>
-    <symbol id="i-detect" viewBox="0 0 24 24">
-      <circle cx="12" cy="12" r="7" />
-      <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
-      <circle cx="12" cy="12" r="1.4" />
-    </symbol>
-    <symbol id="i-chat" viewBox="0 0 24 24">
-      <path d="M4 5.5h16v10.5H9.5L4 20V5.5Z" />
-      <path d="M8 9.5h8M8 12.5h5" />
-    </symbol>
-    <symbol id="i-review" viewBox="0 0 24 24">
-      <path d="M8 6h12M8 12h12M8 18h12" />
-      <path d="M4 6h.01M4 12h.01M4 18h.01" />
-    </symbol>
-    <symbol id="i-globe" viewBox="0 0 24 24">
-      <circle cx="12" cy="12" r="9" />
-      <path d="M3 12h18M12 3c3.2 3.4 3.2 14.6 0 18M12 3c-3.2 3.4-3.2 14.6 0 18" />
-    </symbol>
-    <symbol id="i-layers" viewBox="0 0 24 24">
-      <path d="m12 3 9 4.8-9 4.8-9-4.8L12 3Z" />
-      <path d="m3 12.4 9 4.8 9-4.8" />
-    </symbol>
-    <symbol id="i-plus" viewBox="0 0 24 24">
-      <path d="M12 5v14M5 12h14" />
-    </symbol>
-    <symbol id="i-menu" viewBox="0 0 24 24">
-      <path d="M4 7h16M4 12h16M4 17h10" />
-    </symbol>
-    <symbol id="i-search" viewBox="0 0 24 24">
-      <circle cx="11" cy="11" r="6.5" />
-      <path d="m20 20-4.2-4.2" />
-    </symbol>
-    <symbol id="i-upload" viewBox="0 0 24 24">
-      <path d="M12 16V4M7.5 8.5 12 4l4.5 4.5M4 20h16" />
-    </symbol>
-    <symbol id="i-download" viewBox="0 0 24 24">
-      <path d="M12 4v12M7.5 11.5 12 16l4.5-4.5M4 20h16" />
-    </symbol>
-    <symbol id="i-close" viewBox="0 0 24 24">
-      <path d="M6 6l12 12M18 6 6 18" />
-    </symbol>
-    <symbol id="i-send" viewBox="0 0 24 24">
-      <path d="M4 12 20 4l-7 16-2.6-6.2L4 12Z" />
-    </symbol>
-    <symbol id="i-paperclip" viewBox="0 0 24 24">
-      <path d="M20 11.5 11.5 20a5 5 0 0 1-7-7l9-9a3.5 3.5 0 0 1 5 5l-9 9a2 2 0 0 1-3-3l8-8" />
-    </symbol>
-    <symbol id="i-trash" viewBox="0 0 24 24">
-      <path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13" />
-    </symbol>
-    <symbol id="i-alert" viewBox="0 0 24 24">
-      <path d="M12 3.5 2.5 20h19L12 3.5Z" />
-      <path d="M12 9.5v5M12 17h.01" />
-    </symbol>
-    <symbol id="i-check" viewBox="0 0 24 24">
-      <path d="m4.5 12.5 5 5 10-11" />
-    </symbol>
-    <symbol id="i-spark" viewBox="0 0 24 24">
-      <path d="M12 3l1.9 5.4L19.5 10l-5.6 1.6L12 17l-1.9-5.4L4.5 10l5.6-1.6L12 3Z" />
-      <path d="M18.5 16.5 19 18l1.5.5L19 19l-.5 1.5L18 19l-1.5-.5L18 18l.5-1.5Z" />
-    </symbol>
-    <symbol id="i-play" viewBox="0 0 24 24">
-      <path d="M7 4.5v15l12-7.5L7 4.5Z" />
-    </symbol>
-    <symbol id="i-refresh" viewBox="0 0 24 24">
-      <path d="M20 11a8 8 0 0 0-14.3-4.3L4 8" />
-      <path d="M4 4v4h4" />
-      <path d="M4 13a8 8 0 0 0 14.3 4.3L20 16" />
-      <path d="M20 20v-4h-4" />
-    </symbol>
-    <symbol id="i-database" viewBox="0 0 24 24">
-      <ellipse cx="12" cy="6" rx="8" ry="3" />
-      <path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" />
-    </symbol>
-    <symbol id="i-image" viewBox="0 0 24 24">
-      <rect x="3" y="5" width="18" height="14" rx="1.5" />
-      <circle cx="8.5" cy="10" r="1.5" />
-      <path d="m4 18 5-5 4 4 3-3 4.5 4.5" />
-    </symbol>
-    <symbol id="i-cpu" viewBox="0 0 24 24">
-      <rect x="7" y="7" width="10" height="10" rx="1.2" />
-      <path d="M9.5 3v4M14.5 3v4M9.5 17v4M14.5 17v4M3 9.5h4M3 14.5h4M17 9.5h4M17 14.5h4" />
-    </symbol>
-  </svg>
+    <button @click="startNewAnalysis()"
+            class="sidebar-new-analysis w-full rounded-xl bg-gradient-to-r from-sky-500 to-accent py-2.5
+                   font-semibold text-sm text-white shadow-lg shadow-sky-500/20
+                   hover:brightness-110 transition">＋ New analysis</button>
 
-  <div id="app" v-cloak>
-    <div class="app-shell" :class="{ 'nav-collapsed': !navigationOpen }">
+    <button class="workspace-toggle" type="button" @click="navigationOpen = !navigationOpen"
+            :aria-expanded="navigationOpen" aria-controls="primary-navigation"
+            :aria-label="navigationOpen ? 'Collapse workspaces navigation' : 'Expand workspaces navigation'"
+            :title="navigationOpen ? 'Collapse workspaces navigation' : 'Expand workspaces navigation'">
+      <span class="workspace-toggle-icon" aria-hidden="true">{{ navigationOpen ? '‹' : '☰' }}</span>
+      <span class="workspace-toggle-label">Workspaces</span>
+    </button>
+    <nav id="primary-navigation" class="flex flex-col gap-1"
+         v-show="navigationOpen" :aria-hidden="!navigationOpen" :inert="!navigationOpen">
+      <button v-for="v in views" :key="v.id" @click="view = v.id"
+              class="text-left rounded-lg px-3 py-2 text-sm transition flex items-center gap-2"
+              :class="view === v.id ? 'bg-white/10 border border-white/10' : 'hover:bg-white/5'">
+        <span>{{ v.icon }}</span>{{ v.label }}
+        <span v-if="v.id === 'chat' && agent.unread" class="ml-auto text-[10px] bg-accent/20 text-accent rounded-full px-2">new</span>
+      </button>
+    </nav>
 
-      <!-- ───────────── rail ───────────── -->
-      <aside class="rail" aria-label="Workspace navigation">
-        <div class="rail-brand">
-          <span class="brand-mark" aria-hidden="true">
-            <svg class="icon">
-              <use href="#i-globe" />
-            </svg>
-          </span>
-          <div class="brand-text">
-            <p class="brand-name">SatScene <span>Studio</span></p>
-            <p class="brand-sub">geospatial intelligence</p>
-          </div>
+    <div class="sidebar-agent mt-auto rounded-2xl border border-white/10 bg-white/[.04] p-3 text-xs space-y-2">
+      <p class="text-[10px] uppercase tracking-[0.16em] text-slate-500">agent</p>
+      <p class="flex items-center gap-2">
+        <span class="h-2 w-2 rounded-full" :class="agent.loaded ? 'bg-mint animate-pulse-soft' : 'bg-slate-600'"></span>
+        {{ agent.loaded ? 'connected · ' + (agent.multimodal ? 'multimodal' : 'text') : 'loading…' }}
+      </p>
+      <p class="text-slate-500" v-if="agent.model">{{ agent.model }}</p>
+      <p class="text-slate-500" v-if="agent.context">context: {{ agent.context.tiles }} tiles
+        <span v-if="agent.context.labeled" class="text-mint">· labeled</span></p>
+      <p class="text-slate-500">model: {{ agent.model }}</p>
+    </div>
+    <p class="sidebar-footer text-[10px] text-slate-600 leading-relaxed">v0.3 · everything runs on-device<br>
+       <span :class="db.spatial ? 'text-mint' : 'text-slate-500'">geo DB: {{ db.spatial ? 'DuckDB + spatial' : 'DuckDB (lon/lat)' }}</span></p>
+  </aside>
+
+  <!-- ─── main ─── -->
+  <main class="flex-1 w-full px-4 py-5 sm:px-6 lg:px-8 max-w-[1440px] mx-auto">
+
+    <header class="rounded-3xl px-8 py-6 mb-6 border border-sky-900/50
+                   bg-gradient-to-r from-[#0e2a47] via-[#14406b] to-[#0d5c46]">
+      <p class="text-[10px] tracking-[0.2em] text-sky-300 font-bold uppercase">satellite scene intelligence</p>
+      <h2 class="text-3xl font-extrabold my-1.5">SatScene Studio</h2>
+      <p class="text-sky-100/80 text-sm max-w-3xl leading-relaxed">Upload imagery, run live
+        classification &amp; object detection, then ask the Satellite Imagery Analyst
+        natural-language questions about visual evidence and model predictions.</p>
+    </header>
+    <div class="workspace-toolbar">
+      <label class="run-picker">
+        <span>Classifier model</span>
+        <select v-model="selectedRun" aria-label="Classifier model">
+          <option value="auto">Auto — best available</option>
+          <option v-for="run in runs" :key="run.name" :value="run.name">
+            {{ run.name }}{{ run.model_name ? ' · ' + run.model_name : '' }}
+          </option>
+        </select>
+      </label>
+      <div class="workspace-status">
+        <span class="agent-state" :class="{ 'is-ready': agent.loaded }">
+          <span class="agent-state-dot"></span>
+          {{ agent.loaded ? (agent.multimodal ? 'Vision agent ready' : 'Agent ready') : 'Agent loading' }}
+        </span>
+        <button class="toolbar-chat" @click="view = 'chat'">✦ Open satellite analyst</button>
+      </div>
+    </div>
+
+    <!-- ═══ DASHBOARD ═══ -->
+    <section v-show="view === 'dashboard'" class="space-y-6 animate-fade-in">
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div v-for="k in kpis" :key="k.label" class="rounded-2xl border border-white/10 bg-white/[.04] px-4 py-3.5">
+          <p class="text-xs text-slate-400">{{ k.label }}</p>
+          <b class="text-2xl">{{ k.value }}</b>
         </div>
+      </div>
+      <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+        <div class="card"><h3>Class mix (all sessions)</h3><canvas id="chart-mix" height="220"></canvas></div>
+        <div class="card"><h3>Recorded runs — validation</h3><canvas id="chart-runs" height="220"></canvas></div>
+      </div>
+      <div class="card">
+        <h3>Recent sessions (geo database)</h3>
+        <table class="w-full text-sm"><thead><tr class="text-slate-500 text-xs uppercase tracking-wide">
+          <th class="text-left py-1.5">id</th><th class="text-left">when</th><th class="text-left">run</th><th class="text-left">tiles</th>
+        </tr></thead>
+        <tbody><tr v-for="s in sessions" :key="s.id" class="border-t border-white/5">
+          <td class="py-1.5">{{ s.id }}</td><td>{{ (s.created_at || '').slice(0, 16) }}</td>
+          <td>{{ s.run }}</td><td>{{ s.n_tiles }}</td></tr>
+        <tr v-if="!sessions.length"><td colspan="4" class="text-slate-500 py-2">no sessions yet — analyze something!</td></tr>
+        </tbody></table>
+      </div>
+    </section>
 
-        <button class="btn btn-primary btn-block rail-new" @click="startNewAnalysis()">
-          <svg class="icon icon--sm">
-            <use href="#i-plus" />
-          </svg>
-          <span class="rail-label">New analysis</span>
+    <!-- ═══ MODEL LAB ═══ -->
+    <section v-show="view === 'lab'" class="space-y-5 animate-fade-in">
+      <div class="geo-results-head">
+        <div>
+          <p class="geo-kicker">Recorded model artifacts</p>
+          <h2 class="text-xl font-bold">Model lab</h2>
+          <p class="muted">Validation metrics, per-class scores, normalized confusion, and training history from the selected run.</p>
+        </div>
+        <button class="secondary-btn" :disabled="modelDiagnosticsBusy" @click="loadModelDiagnostics()">
+          {{ modelDiagnosticsBusy ? 'Loading…' : 'Refresh diagnostics' }}
         </button>
-
-        <nav class="rail-nav" aria-label="Workspaces">
-          <button v-for="v in views" :key="v.id" class="rail-item" :class="{ 'is-active': view === v.id }"
-            :title="v.label" :aria-current="view === v.id ? 'page' : null" @click="goTo(v.id)">
-            <svg class="icon">
-              <use :href="'#i-' + v.icon" />
-            </svg>
-            <span class="rail-label rail-label--full">{{ v.label }}</span>
-            <span class="rail-label rail-label--short">{{ v.short }}</span>
-            <span v-if="v.id === 'chat' && agent.unread" class="rail-badge">new</span>
-          </button>
-        </nav>
-
-        <div class="rail-spacer"></div>
-
-        <div class="rail-status">
-          <p class="label">On-device agent</p>
-          <p class="status-line">
-            <span class="dot" :class="agent.loaded ? 'dot--on' : 'dot--idle'"></span>
-            <span class="rail-label">
-              {{ agent.loaded ? (agent.multimodal ? 'Vision agent ready' : 'Agent ready') : 'Agent loading' }}
-            </span>
-          </p>
-          <p class="rail-meta rail-label" v-if="agent.context">
-            {{ agent.context.tiles }} tiles in context<span v-if="agent.context.labeled"> · labeled</span>
-          </p>
-          <p class="rail-meta rail-label" v-if="agent.model">{{ agent.model }}</p>
-        </div>
-
-        <div class="rail-storage" v-if="studioStorage">
-          <p class="label">Studio scratch</p>
-          <p class="rail-meta">{{ studioStorage.total_mb }} MB · {{ studioStorage.files }} files</p>
-        </div>
-
-        <p class="rail-footer">
-          SatScene Studio v1.0 · local-first<br>
-          <span :class="db.spatial ? 'text-mint' : ''">geo DB · {{ db.spatial ? 'DuckDB + spatial' : 'DuckDB lon/lat'
-            }}</span>
-        </p>
-      </aside>
-
-      <!-- ───────────── frame ───────────── -->
-      <div class="app-frame">
-        <header class="topbar">
-          <button class="icon-btn" type="button" @click="navigationOpen = !navigationOpen"
-            :aria-label="navigationOpen ? 'Collapse navigation rail' : 'Expand navigation rail'"
-            :title="navigationOpen ? 'Collapse navigation' : 'Expand navigation'">
-            <svg class="icon">
-              <use href="#i-menu" />
-            </svg>
-          </button>
-          <div class="topbar-crumb">
-            <span class="crumb-root">SatScene</span>
-            <span class="crumb-sep">/</span>
-            <span class="crumb-current">{{ currentViewLabel }}</span>
+      </div>
+      <p v-if="modelDiagnosticsError" class="geo-status" role="status">{{ modelDiagnosticsError }}</p>
+      <div v-if="modelDiagnostics" class="space-y-4">
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div v-for="metric in modelLabMetrics" :key="metric.label" class="kpi-sm">
+            <span>{{ metric.label }}</span><b>{{ metric.value }}</b>
           </div>
-          <div class="topbar-spacer"></div>
-          <label class="topbar-model">
-            <span class="label">Classifier</span>
-            <select v-model="selectedRun" class="input input--compact" aria-label="Classifier model">
-              <option value="auto">auto · best recorded</option>
-              <option v-for="run in runs" :key="run.name" :value="run.name">{{ run.name }}{{ run.model_name ? ' · ' +
-                run.model_name : '' }}</option>
+        </div>
+        <div class="card">
+          <div class="geo-results-head">
+            <div><h3>{{ modelDiagnostics.run.name }} · training history</h3>
+              <p class="muted">{{ modelDiagnostics.training.available
+                ? `${modelDiagnostics.training.epochs_completed || modelDiagnostics.training.history.length} recorded epochs`
+                : 'No training history artifact is available for this run.' }}</p>
+            </div>
+            <span v-if="modelDiagnostics.training.best_epoch" class="badge">
+              best epoch {{ modelDiagnostics.training.best_epoch }}</span>
+          </div>
+          <div v-if="modelDiagnostics.training.history.length" class="lab-chart-grid">
+            <div><p class="map-hint">Training and validation loss</p><canvas id="chart-lab-loss" height="180"></canvas></div>
+            <div><p class="map-hint">Validation accuracy and macro-F1</p><canvas id="chart-lab-score" height="180"></canvas></div>
+          </div>
+          <p v-else class="map-hint">Training curves are shown only when recorded in the run artifacts.</p>
+        </div>
+        <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+          <div class="card">
+            <h3>Validation scores by class</h3>
+            <div v-if="modelDiagnostics.per_class.length" class="lab-table-wrap">
+              <table class="lab-table">
+                <thead><tr><th>Class</th><th>Precision</th><th>Recall</th><th>F1</th><th>Support</th></tr></thead>
+                <tbody><tr v-for="row in modelDiagnostics.per_class" :key="row.class">
+                  <td>{{ row.class }}</td>
+                  <td>{{ formatMetric(row.precision) }}</td>
+                  <td>{{ formatMetric(row.recall) }}</td>
+                  <td><b>{{ formatMetric(row['f1-score']) }}</b></td>
+                  <td>{{ row.support }}</td>
+                </tr></tbody>
+              </table>
+            </div>
+            <p v-else class="map-hint">Per-class validation artifact is unavailable for this run.</p>
+          </div>
+          <div class="card">
+            <h3>Normalized confusion matrix</h3>
+            <p class="map-hint">Rows are true classes; columns are predicted classes. Values are row-normalized validation results.</p>
+            <div v-if="modelDiagnostics.confusion.available" class="lab-table-wrap confusion-wrap">
+              <table class="confusion-table">
+                <thead><tr><th>true ↓ / predicted →</th>
+                  <th v-for="name in modelDiagnostics.confusion.classes" :key="name">{{ name }}</th>
+                </tr></thead>
+                <tbody><tr v-for="(row, rowIndex) in modelDiagnostics.confusion.rows" :key="rowIndex">
+                  <th>{{ modelDiagnostics.confusion.classes[rowIndex] }}</th>
+                  <td v-for="(value, columnIndex) in row" :key="columnIndex"
+                      :style="confusionCellStyle(value)">{{ (value * 100).toFixed(0) }}%</td>
+                </tr></tbody>
+              </table>
+            </div>
+            <p v-else class="map-hint">Confusion matrix artifact is unavailable for this run.</p>
+          </div>
+        </div>
+        <p class="change-caveat">These are recorded evaluation artifacts, not live retraining. Analyst tile corrections are stored for review and are not automatically used to train a model.</p>
+      </div>
+      <div v-else-if="!modelDiagnosticsBusy" class="card">
+        <p class="map-hint">Choose a recorded classifier run in the toolbar to inspect its real validation and training artifacts.</p>
+      </div>
+    </section>
+
+    <!-- ═══ ANALYZE ═══ -->
+    <section v-show="view === 'analyze'" class="space-y-5 animate-fade-in">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <h2 class="text-xl font-bold">Live classification</h2>
+          <p class="text-sm text-slate-400">Drop images — each result appears the moment it is
+             classified, with confidence, flags and a running accuracy when labels are known.</p>
+        </div>
+        <button class="btn-danger w-full sm:w-auto whitespace-nowrap"
+                :disabled="cacheClearBusy || liveBusy || evalBusy || aoiBusy ||
+                           comparisonBusy || aoiReviewBusy || aoiTileBusy || chatBusy"
+                title="Clear temporary Studio outputs, uploads, live results, and agent context"
+                @click="clearLiveCache()">
+          {{ cacheClearBusy ? 'Clearing…' : 'Clear Studio cache' }}
+        </button>
+      </div>
+      <p v-if="studioStorage" class="muted text-xs" aria-live="polite">
+        Studio scratch: {{ studioStorage.total_mb }} MB across {{ studioStorage.files }} files.
+        Auto-retention keeps the latest {{ studioStorage.retention.aoi_runs }} AOI runs and
+        {{ studioStorage.retention.exports_per_type }} exports per type for up to
+        {{ studioStorage.retention.max_age_days }} days; uploaded files stay until cleared.
+      </p>
+      <p v-if="studioStorageStatus" class="muted text-xs" role="status">
+        {{ studioStorageStatus }}</p>
+      <p v-if="cacheClearStatus" class="muted" role="status" aria-live="polite">
+        {{ cacheClearStatus }}</p>
+
+      <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+        <div class="dropzone card" :class="{ 'drop-active': dragImage }"
+             @click="$refs.fileImage.click()"
+             @dragover.prevent="dragImage = true" @dragleave="dragImage = false"
+             @drop.prevent="dragImage = false; onDropImages($event.dataTransfer.files)">
+          <h3>Upload images</h3><p class="muted">Raster images (JPEG, PNG, GIF, TIFF, BMP, WebP, etc.) — classified live</p>
+          <input ref="fileImage" type="file" multiple accept="image/*" class="hidden"
+                 @change="onDropImages($event.target.files)">
+        </div>
+        <div class="card">
+          <h3>Evaluate a labeled dataset split</h3>
+          <p class="muted">Choose a split to see classification progress and accuracy.</p>
+          <div class="flex flex-col sm:flex-row sm:items-center gap-2 mt-3">
+            <select v-model="evalSplit" aria-label="Dataset split" class="input w-full sm:w-auto sm:flex-1 sm:min-w-0">
+              <option value="train">Training</option>
+              <option value="valid">Validation</option>
+              <option value="test">Test</option>
             </select>
-          </label>
-          <button class="agent-pill" :class="{ 'is-ready': agent.loaded }" type="button" @click="goTo('chat')"
-            :title="agent.loaded ? (agent.multimodal ? 'Vision agent ready' : 'Agent ready') : 'Agent loading'">
-            <span class="dot" :class="agent.loaded ? 'dot--on' : 'dot--idle'"></span>
-            <span>{{ agent.loaded ? (agent.multimodal ? 'Vision agent' : 'Agent') : 'Agent loading' }}</span>
-          </button>
-          <button class="btn btn-ghost palette-trigger" type="button" @click="openPalette()"
-            aria-label="Open command palette">
-            <svg class="icon icon--sm">
-              <use href="#i-search" />
-            </svg>
-            <span class="palette-trigger-label">Command</span>
-            <kbd>⌘K</kbd>
-          </button>
-        </header>
+            <input v-model.number="evalLimit" aria-label="Image limit" type="number" min="1"
+                   placeholder="All images" class="input w-full sm:w-28">
+            <button class="btn-primary w-full sm:w-auto whitespace-nowrap"
+                    :disabled="evalBusy || liveBusy || cacheClearBusy" @click="runEval()">
+              {{ evalBusy ? 'Evaluating…' : 'Evaluate split' }}</button>
+          </div>
+          <p class="muted mt-2" v-if="evalBusy" aria-live="polite">
+            Evaluating: {{ evalDone }}/{{ evalTotal }} images classified…</p>
+        </div>
+      </div>
 
-        <main class="content">
+      <div class="analysis-results-grid" :class="{ 'has-evaluation': evalSummary }">
+        <!-- live metrics strip -->
+        <div v-if="liveItems.length" class="card">
+          <h3>Live metrics</h3>
+          <div class="grid grid-cols-4 gap-3 mb-3">
+            <div class="kpi-sm"><span>Classified</span><b>{{ liveItems.length }}</b></div>
+            <div class="kpi-sm"><span>Flagged</span><b :class="flags ? 'text-amber-400' : ''">{{ flags }}</b></div>
+            <div class="kpi-sm"><span>Mean confidence</span><b>{{ meanConf }}</b></div>
+            <div class="kpi-sm" v-if="evalAccuracy !== null"><span>Accuracy (labels)</span><b class="text-mint">{{ evalAccuracy }}</b></div>
+          </div>
+          <div class="analysis-chart">
+            <canvas id="chart-live" role="img" aria-label="Share of predictions by class"></canvas>
+          </div>
+        </div>
 
-          <!-- ══════════ DASHBOARD ══════════ -->
-          <section class="view-panel" :class="{ active: view === 'dashboard' }" aria-label="Mission control">
-            <header class="view-head">
-              <div>
-                <p class="kicker">Mission control</p>
-                <h2 class="view-title">System overview</h2>
-                <p class="view-lede">Live state of the local satellite-scene workbench: validated classifiers, saved
-                  geospatial sessions, analyst review records and the on-device analyst.</p>
-              </div>
-              <div class="view-head-actions">
-                <button class="btn" @click="loadDashboard()">
-                  <svg class="icon icon--sm">
-                    <use href="#i-refresh" />
-                  </svg>Refresh
-                </button>
-                <button class="btn btn-primary" @click="goTo('analyze')">
-                  <svg class="icon icon--sm">
-                    <use href="#i-analyze" />
-                  </svg>Open analysis
-                </button>
-              </div>
-            </header>
+        <!-- evaluation summary -->
+        <div v-if="evalSummary" class="card">
+          <h3>Evaluation summary — {{ evalSplit }}</h3>
+          <div class="grid grid-cols-3 gap-3 mb-3">
+            <div class="kpi-sm"><span>Accuracy</span><b class="text-mint">{{ (evalSummary.accuracy * 100).toFixed(1) }}%</b></div>
+            <div class="kpi-sm"><span>Flagged</span><b>{{ evalSummary.flagged }}</b></div>
+            <div class="kpi-sm"><span>Labeled images</span><b>{{ evalSummary.n }}</b></div>
+          </div>
+          <div class="analysis-chart">
+            <canvas id="chart-eval" role="img" aria-label="Per-class evaluation accuracy"></canvas>
+          </div>
+          <div class="mt-3">
+            <p class="text-xs text-slate-400 mb-1">Top confusions</p>
+            <span v-for="c in evalSummary.confusions.slice(0, 8)" :key="c.true + c.predicted_as"
+                  class="badge mr-1.5 mb-1" style="background:rgba(231,76,60,.15);color:#ff8a80">
+              {{ c.true }} → {{ c.predicted_as }} ({{ c.count }})</span>
+          </div>
+          <a v-if="evalCsvUrl" :href="evalCsvUrl" class="text-accent text-sm hover:underline">⬇ Download CSV</a>
+        </div>
+      </div>
 
-            <div class="stack">
-              <section class="stat-grid" aria-label="Key metrics">
-                <div v-for="(k, i) in kpis" :key="k.label" class="stat"
-                  :style="{ '--stat-accent': ['#4fd2ff', '#6ff2c0', '#ffb547', '#b79cff'][i % 4] }">
-                  <p class="stat-label">{{ k.label }}</p>
-                  <p class="stat-value">{{ k.value }}</p>
-                  <p class="stat-foot" v-if="k.hint">{{ k.hint }}</p>
-                </div>
-              </section>
+      <!-- live gallery: each classified image with confidence bar + flag -->
+      <div v-if="liveItems.length" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div v-for="(item, i) in liveItems" :key="i"
+             class="card !mb-0 relative overflow-hidden animate-fade-in">
+          <img :src="item.url" class="w-full h-32 object-cover rounded-xl" alt="">
+          <div class="mt-2 flex items-center justify-between">
+            <span class="badge" :style="{ background: colorFor(item.predicted_class, .18), color: colorFor(item.predicted_class) }">
+              {{ item.predicted_class }}</span>
+            <span v-if="item.low_confidence" class="text-amber-400 text-xs font-semibold">⚑ flagged</span>
+            <span v-if="item.true_class" class="text-xs" :class="item.correct ? 'text-mint' : 'text-red-400'">
+              {{ item.correct ? '✓ correct' : '✗ true: ' + item.true_class }}</span>
+          </div>
+          <div class="mt-2 h-1.5 rounded-full bg-white/10 overflow-hidden">
+            <div class="h-full rounded-full transition-all duration-500"
+                 :style="{ width: (item.confidence * 100) + '%', background: colorFor(item.predicted_class) }"></div>
+          </div>
+          <p class="text-xs text-slate-400 mt-1">confidence {{ (item.confidence * 100).toFixed(1) }}%</p>
+          <button class="text-xs text-accent mt-1.5 hover:underline" @click="askAboutItem(item)">
+            ✦ Ask the agent about this image</button>
+        </div>
+      </div>
 
-              <div class="chart-grid">
-                <section class="panel panel--hud">
-                  <div class="panel-head">
-                    <h3>Class mix</h3>
-                    <span class="panel-meta">all saved sessions</span>
-                  </div>
-                  <div class="chart-box">
-                    <canvas id="chart-mix" role="img" aria-label="Prediction counts by class"></canvas>
-                  </div>
-                </section>
-                <section class="panel panel--hud">
-                  <div class="panel-head">
-                    <h3>Validation scores</h3>
-                    <span class="panel-meta">recorded runs · validation split</span>
-                  </div>
-                  <div class="chart-box">
-                    <canvas id="chart-runs" role="img" aria-label="Validation macro-F1 and accuracy per run"></canvas>
-                  </div>
-                </section>
-              </div>
-
-              <section class="panel">
-                <div class="panel-head">
-                  <h3>Recorded classifiers</h3>
-                  <span class="panel-meta">{{ dashboardRuns.length }} run{{ dashboardRuns.length === 1 ? '' : 's' }} ·
-                    open model lab</span>
-                </div>
-                <div class="run-grid" v-if="dashboardRuns.length">
-                  <button v-for="run in dashboardRuns" :key="run.name" class="run-card" type="button"
-                    @click="selectRunAndOpenLab(run.name)">
-                    <div class="run-card-head">
-                      <span class="run-name">{{ run.name }}</span>
-                      <span class="chip chip--static">{{ run.img_size }} px</span>
-                    </div>
-                    <p class="run-model">{{ run.model }}</p>
-                    <div class="run-metrics">
-                      <span><b>{{ formatMetric(run.macro_f1) }}</b> macro-F1</span>
-                      <span><b>{{ formatMetric(run.accuracy) }}</b> accuracy</span>
-                      <span><b>{{ formatMetric(run.balanced) }}</b> balanced</span>
-                    </div>
-                    <div class="meter"><span :style="{ width: barWidth(run.macro_f1) }"></span></div>
-                  </button>
-                </div>
-                <p class="muted" v-else>No recorded classifier runs with validation metrics were found under <span
-                    class="mono">runs/</span>.</p>
-              </section>
-
-              <div class="grid grid--2">
-                <section class="panel">
-                  <div class="panel-head">
-                    <h3>Recent sessions</h3>
-                    <span class="panel-meta">geo database</span>
-                  </div>
-                  <div class="table-scroll" v-if="sessions.length">
-                    <table class="data-table">
-                      <thead>
-                        <tr>
-                          <th>id</th>
-                          <th>when</th>
-                          <th>run</th>
-                          <th>source</th>
-                          <th>tiles</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        <tr v-for="s in sessions" :key="s.id">
-                          <td class="cell-mono">#{{ s.id }}</td>
-                          <td class="cell-mono">{{ (s.created_at || '').slice(0, 16) }}</td>
-                          <td>{{ s.run }}</td>
-                          <td class="session-raster" :title="s.raster">{{ shortRaster(s.raster) }}</td>
-                          <td class="num">{{ s.n_tiles }}</td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                  <div class="empty-state" v-else>
-                    <svg class="icon">
-                      <use href="#i-database" />
-                    </svg>
-                    <b>No saved sessions yet</b>
-                    <p>Run an AOI analysis or classify a batch and the session record will appear here.</p>
-                  </div>
-                </section>
-
-                <section class="panel">
-                  <div class="panel-head">
-                    <h3>Studio scratch</h3>
-                    <span class="panel-meta">local storage</span>
-                  </div>
-                  <div class="kpi-grid">
-                    <div class="kpi"><span>scratch size</span><b>{{ studioStorage ? studioStorage.total_mb + ' MB' : '—'
-                        }}</b></div>
-                    <div class="kpi"><span>files</span><b>{{ studioStorage ? studioStorage.files : '—' }}</b></div>
-                    <div class="kpi"><span>kept AOI runs</span><b>{{ studioStorage ? studioStorage.retention.aoi_runs :
-                        '—' }}</b></div>
-                    <div class="kpi"><span>max age · days</span><b>{{ studioStorage ?
-                        studioStorage.retention.max_age_days : '—' }}</b></div>
-                  </div>
-                  <p class="muted" style="margin-top:10px" v-if="studioStorage">
-                    Auto-retention keeps the latest {{ studioStorage.retention.aoi_runs }} AOI runs and
-                    {{ studioStorage.retention.exports_per_type }} exports per type for up to
-                    {{ studioStorage.retention.max_age_days }} days. Uploaded files stay until cleared.
-                  </p>
-                  <p class="status-text" v-if="studioStorageStatus">{{ studioStorageStatus }}</p>
-                  <p class="status-text" v-if="cacheClearStatus" role="status">{{ cacheClearStatus }}</p>
-                  <div class="row" style="margin-top:12px">
-                    <button class="btn btn-danger btn-sm"
-                      :disabled="cacheClearBusy || liveBusy || evalBusy || aoiBusy || comparisonBusy || aoiReviewBusy || aoiTileBusy || chatBusy"
-                      title="Clear temporary Studio outputs, uploads, live results and agent context"
-                      @click="clearLiveCache()">
-                      <svg class="icon icon--sm">
-                        <use href="#i-trash" />
-                      </svg>{{ cacheClearBusy ? 'Clearing…' : 'Clear Studio cache' }}
-                    </button>
-                    <button class="btn btn-sm" @click="loadStudioStorage()">
-                      <svg class="icon icon--sm">
-                        <use href="#i-refresh" />
-                      </svg>Reload
-                    </button>
-                  </div>
-                </section>
-              </div>
+      <div class="geo-workspace">
+        <div class="card geo-control-card">
+          <div>
+            <p class="geo-kicker">Geospatial workspace</p>
+            <h3>Analyze an area of interest</h3>
+            <p class="muted">Find a place or define coordinates, choose a small area, then classify it with the selected project model.</p>
+          </div>
+          <div class="geo-mode-switch aoi-source-switch" role="group" aria-label="AOI imagery source">
+            <button :class="{ active: aoiMode === 'fetch' }" @click="setAoiMode('fetch')">Find a place</button>
+            <button :class="{ active: aoiMode === 'upload' }" @click="setAoiMode('upload')">Upload GeoTIFF</button>
+            <button :class="{ active: aoiMode === 'demo' }" @click="setAoiMode('demo')">Demo</button>
+          </div>
+          <div v-if="aoiMode === 'fetch'" class="aoi-location-flow">
+            <div class="geo-mode-switch aoi-location-switch" role="group" aria-label="Choose AOI location input">
+              <button :class="{ active: aoiLocationMode === 'place' }" @click="aoiLocationMode = 'place'">Search by place</button>
+              <button :class="{ active: aoiLocationMode === 'coordinates' }" @click="aoiLocationMode = 'coordinates'">Enter coordinates</button>
             </div>
-          </section>
-
-          <!-- ══════════ MODEL LAB ══════════ -->
-          <section class="view-panel" :class="{ active: view === 'lab' }" aria-label="Model lab">
-            <header class="view-head">
-              <div>
-                <p class="kicker">Recorded artifacts</p>
-                <h2 class="view-title">Model lab</h2>
-                <p class="view-lede">Validation scores, per-class precision / recall / F1, normalized confusion and
-                  training history for the selected checkpoint. These are recorded evaluation artifacts — nothing is
-                  retrained here.</p>
-              </div>
-              <div class="view-head-actions">
-                <span class="chip chip--static">{{ selectedRun === 'auto' ? 'auto · best recorded' : selectedRun
-                  }}</span>
-                <button class="btn" :disabled="modelDiagnosticsBusy" @click="loadModelDiagnostics()">
-                  <svg class="icon icon--sm">
-                    <use href="#i-refresh" />
-                  </svg>{{ modelDiagnosticsBusy ? 'Loading…' : 'Refresh diagnostics' }}
-                </button>
-              </div>
-            </header>
-
-            <div class="stack">
-              <section class="panel" v-if="selectedRun === 'auto' || !modelDiagnostics">
-                <div class="panel-head">
-                  <h3>Choose a recorded run</h3>
-                  <span class="panel-meta">{{ dashboardRuns.length }} available</span>
-                </div>
-                <div class="run-grid" v-if="dashboardRuns.length">
-                  <button v-for="run in dashboardRuns" :key="run.name" class="run-card" type="button"
-                    :class="{ 'is-selected': selectedRun === run.name }" @click="selectedRun = run.name">
-                    <div class="run-card-head">
-                      <span class="run-name">{{ run.name }}</span>
-                      <span class="chip chip--static">{{ run.img_size }} px</span>
-                    </div>
-                    <p class="run-model">{{ run.model }}</p>
-                    <div class="run-metrics">
-                      <span><b>{{ formatMetric(run.macro_f1) }}</b> macro-F1</span>
-                      <span><b>{{ formatMetric(run.accuracy) }}</b> accuracy</span>
-                    </div>
-                    <div class="meter"><span :style="{ width: barWidth(run.macro_f1) }"></span></div>
-                  </button>
-                </div>
-                <p class="muted" v-else>No runs with validation metrics are available.</p>
-                <p class="status-text" style="margin-top:10px" role="status" v-if="modelDiagnosticsError">{{
-                  modelDiagnosticsError }}</p>
-              </section>
-
-              <template v-if="modelDiagnostics">
-                <section class="lab-metrics" aria-label="Validation summary">
-                  <div v-for="metric in modelLabMetrics" :key="metric.label" class="kpi">
-                    <span>{{ metric.label }}</span><b>{{ metric.value }}</b>
-                  </div>
-                </section>
-
-                <section class="panel panel--hud">
-                  <div class="panel-head">
-                    <h3>{{ modelDiagnostics.run.name }} · training history</h3>
-                    <span class="panel-meta" v-if="modelDiagnostics.training.best_epoch">best epoch {{
-                      modelDiagnostics.training.best_epoch }}</span>
-                  </div>
-                  <p class="muted" v-if="modelDiagnostics.training.available">
-                    {{ modelDiagnostics.training.epochs_completed || modelDiagnostics.training.history.length }}
-                    recorded epochs.
-                  </p>
-                  <div v-if="modelDiagnostics.training.history.length" class="lab-chart-grid">
-                    <div>
-                      <p class="label" style="margin-bottom:8px">Loss · train vs validation</p>
-                      <div class="chart-box chart-box--short">
-                        <canvas id="chart-lab-loss" role="img"
-                          aria-label="Training and validation loss per epoch"></canvas>
-                      </div>
-                    </div>
-                    <div>
-                      <p class="label" style="margin-bottom:8px">Validation accuracy and macro-F1</p>
-                      <div class="chart-box chart-box--short">
-                        <canvas id="chart-lab-score" role="img"
-                          aria-label="Validation accuracy and macro-F1 per epoch"></canvas>
-                      </div>
-                    </div>
-                  </div>
-                  <p v-else class="muted">No training history is recorded for this run.</p>
-                </section>
-
-                <div class="grid grid--2">
-                  <section class="panel">
-                    <div class="panel-head">
-                      <h3>Validation scores by class</h3>
-                      <span class="panel-meta">precision · recall · F1 · support</span>
-                    </div>
-                    <div class="lab-table-wrap" v-if="modelDiagnostics.per_class.length">
-                      <table class="data-table">
-                        <thead>
-                          <tr>
-                            <th>class</th>
-                            <th>precision</th>
-                            <th>recall</th>
-                            <th>F1</th>
-                            <th>support</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          <tr v-for="row in modelDiagnostics.per_class" :key="row.class">
-                            <td><span class="change-class-dot" :style="{ background: colorFor(row.class) }"></span>{{
-                              row.class }}</td>
-                            <td class="num">{{ formatMetric(row.precision) }}</td>
-                            <td class="num">{{ formatMetric(row.recall) }}</td>
-                            <td>
-                              <div class="f1-cell">
-                                <div class="meter"><span :style="{ width: barWidth(row['f1-score']) }"></span></div>
-                                <b class="num">{{ formatMetric(row['f1-score']) }}</b>
-                              </div>
-                            </td>
-                            <td class="num">{{ row.support }}</td>
-                          </tr>
-                        </tbody>
-                      </table>
-                    </div>
-                    <p v-else class="muted">No per-class validation artifact is available for this run.</p>
-                  </section>
-
-                  <section class="panel">
-                    <div class="panel-head">
-                      <h3>Normalized confusion</h3>
-                      <span class="panel-meta">rows true → cols predicted</span>
-                    </div>
-                    <div class="confusion-wrap" v-if="modelDiagnostics.confusion.available">
-                      <table class="confusion-table">
-                        <thead>
-                          <tr>
-                            <th>true ↓ / pred →</th>
-                            <th v-for="name in modelDiagnostics.confusion.classes" :key="name">{{ name }}</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          <tr v-for="(row, rowIndex) in modelDiagnostics.confusion.rows" :key="rowIndex">
-                            <th>{{ modelDiagnostics.confusion.classes[rowIndex] }}</th>
-                            <td v-for="(value, columnIndex) in row" :key="columnIndex"
-                              :style="confusionCellStyle(value)">{{ (value * 100).toFixed(0) }}%</td>
-                          </tr>
-                        </tbody>
-                      </table>
-                    </div>
-                    <p v-else class="muted">No confusion matrix artifact is available for this run.</p>
-                  </section>
-                </div>
-
-                <p class="lab-caveat">
-                  Recorded evaluation artifacts — not live retraining. Analyst tile corrections are stored for review
-                  and are not
-                  automatically used to train a model.
-                </p>
-              </template>
-            </div>
-          </section><!-- ══════════ ANALYSIS ══════════ -->
-          <section class="view-panel" :class="{ active: view === 'analyze' }" aria-label="Analysis">
-            <header class="view-head">
-              <div>
-                <p class="kicker">Analysis</p>
-                <h2 class="view-title">Imagery → scene intelligence</h2>
-                <p class="view-lede">Classify uploaded images, evaluate a labeled split, analyze a georeferenced area
-                  of interest, or compare two aligned dates — all with the selected local checkpoint.</p>
-              </div>
-              <div class="view-head-actions">
-                <span class="chip chip--static">
-                  <svg class="icon icon--sm">
-                    <use href="#i-cpu" />
-                  </svg>
-                  {{ selectedRun === 'auto' ? 'auto classifier' : selectedRun }}
-                </span>
-              </div>
-            </header>
-
-            <nav class="tab-bar" role="tablist" aria-label="Analysis workspaces">
-              <button v-for="tab in analysisTabs" :key="tab.id" class="tab" role="tab" type="button"
-                :aria-selected="analysisSubView === tab.id" :class="{ 'is-active': analysisSubView === tab.id }"
-                @click="analysisSubView = tab.id">
-                <svg class="icon icon--sm">
-                  <use :href="'#i-' + tab.icon" />
-                </svg>
-                {{ tab.label }}
+            <div v-if="aoiLocationMode === 'place'">
+            <form v-if="aoiLocationMode === 'place'" class="aoi-place-search" @submit.prevent="searchAoiPlace()">
+              <label>City or place
+                <input v-model="aoiPlaceQuery" class="input" type="search"
+                       placeholder="Try “Analyze Paris, France”" maxlength="120"
+                       @input="clearAoiPlaceSelection()">
+              </label>
+              <button class="secondary-btn" type="submit" :disabled="aoiPlaceBusy">
+                {{ aoiPlaceBusy ? 'Searching…' : 'Find place' }}</button>
+            </form>
+            <p v-if="aoiLocationMode === 'place'" class="map-hint">
+              Place names are sent to OpenStreetMap Nominatim for lookup (© OpenStreetMap contributors). Satellite tiles come from Esri World Imagery; imagery dates vary by location.
+            </p>
+            <p v-if="aoiPlaceStatus" class="geo-status" role="status">{{ aoiPlaceStatus }}</p>
+            <div v-if="aoiPlaces.length" class="aoi-place-results" role="group" aria-label="Place search results">
+              <button v-for="(place, index) in aoiPlaces"
+                      :key="place.place_id || index"
+                      class="aoi-place-option"
+                      :class="{ selected: aoiPlace && aoiPlace.place_id === place.place_id }"
+                      @click="selectAoiPlace(place)">
+                <span><b>{{ place.display_name }}</b><small>{{ place.type || 'place' }} · {{ Number(place.latitude).toFixed(5) }}, {{ Number(place.longitude).toFixed(5) }}</small></span>
+                <span aria-hidden="true">{{ aoiPlace && aoiPlace.place_id === place.place_id ? '✓' : 'Select' }}</span>
               </button>
-            </nav>
-
-            <!-- LIVE -->
-            <div class="analysis-tab-body" v-if="analysisSubView === 'live'">
-              <div class="live-split">
-                <section class="panel stack">
-                  <div class="sub-head" style="margin-bottom:0">
-                    <div>
-                      <h3>Live classification</h3>
-                      <p>Drop images — each result appears the moment it is classified.</p>
-                    </div>
-                  </div>
-                  <div class="dropzone" :class="{ 'is-dragging': dragImage }" role="button" tabindex="0"
-                    @click="$refs.fileImage.click()" @keydown.enter="$refs.fileImage.click()"
-                    @dragover.prevent="dragImage = true" @dragleave="dragImage = false"
-                    @drop.prevent="dragImage = false; onDropImages($event.dataTransfer.files)">
-                    <span class="dropzone-icon"><svg class="icon icon--lg">
-                        <use href="#i-upload" />
-                      </svg></span>
-                    <h3>Upload imagery</h3>
-                    <p>JPEG · PNG · TIFF · WebP · GIF · BMP — classified locally, nothing leaves the machine</p>
-                    <input ref="fileImage" type="file" multiple accept="image/*" class="hidden"
-                      @change="onDropImages($event.target.files)">
-                  </div>
-                  <div v-if="liveBusy" class="busy-line" aria-hidden="true"></div>
-                  <p class="field-hint" v-if="itemSource === 'live' && !liveItems.length && !liveBusy">
-                    Predictions are ranked with a low-confidence flag when the model is unsure.
-                  </p>
-                  <p class="field-hint" v-if="itemSource === 'eval'">
-                    Gallery results belong to the dataset evaluation — open the <b>Dataset eval</b> tab.
-                  </p>
-                </section>
-
-                <section class="panel stack" v-if="itemSource === 'live' && liveItems.length">
-                  <div class="row row--between">
-                    <h3>Live metrics</h3>
-                    <span class="panel-meta">{{ liveItems.length }} classified</span>
-                  </div>
-                  <div class="kpi-grid">
-                    <div class="kpi"><span>classified</span><b>{{ liveItems.length }}</b></div>
-                    <div class="kpi"><span>flagged</span><b :class="flags ? 'text-amber' : ''">{{ flags }}</b></div>
-                    <div class="kpi"><span>mean confidence</span><b>{{ meanConf }}</b></div>
-                    <div class="kpi" v-if="evalAccuracy !== null"><span>accuracy (labels)</span><b class="text-mint">{{
-                        evalAccuracy }}</b></div>
-                  </div>
-                  <div class="chart-box chart-box--short">
-                    <canvas id="chart-live" role="img" aria-label="Share of predictions by class"></canvas>
-                  </div>
-                </section>
-              </div>
-
-              <div class="gallery" v-if="itemSource === 'live' && liveItems.length">
-                <article class="gallery-card" v-for="(item, i) in liveItems" :key="i">
-                  <img class="gallery-thumb" :src="item.url" alt="" loading="lazy">
-                  <div class="gallery-body">
-                    <div class="gallery-head">
-                      <span class="tag"
-                        :style="{ background: colorFor(item.predicted_class, 0.16), color: colorFor(item.predicted_class) }">{{
-                        item.predicted_class }}</span>
-                      <span v-if="item.low_confidence" class="gallery-flag">review</span>
-                      <span v-if="item.true_class" class="gallery-truth"
-                        :class="item.correct ? 'text-mint' : 'text-red'">
-                        {{ item.correct ? 'match' : 'true · ' + item.true_class }}
-                      </span>
-                    </div>
-                    <div class="meter">
-                      <span
-                        :style="{ width: (item.confidence * 100) + '%', background: colorFor(item.predicted_class) }"></span>
-                    </div>
-                    <p class="gallery-conf">{{ (item.confidence * 100).toFixed(1) }}% confidence</p>
-                    <div class="gallery-topk" v-if="item.top_k && item.top_k.length">
-                      <div class="topk-row" v-for="entry in item.top_k" :key="entry[0]">
-                        <span>{{ entry[0] }}</span>
-                        <div class="meter"><span
-                            :style="{ width: (entry[1] * 100) + '%', background: colorFor(entry[0]) }"></span></div>
-                        <b>{{ (entry[1] * 100).toFixed(0) }}%</b>
-                      </div>
-                    </div>
-                    <button class="link-btn" type="button" @click="askAboutItem(item)">Ask the agent about this
-                      image</button>
-                  </div>
-                </article>
-              </div>
-
-              <div class="empty-state" v-if="itemSource === 'live' && !liveItems.length && !liveBusy">
-                <svg class="icon">
-                  <use href="#i-image" />
-                </svg>
-                <b>No imagery classified yet</b>
-                <p>Drop satellite or aerial images above — results appear here with class, confidence and top
-                  alternatives.</p>
-              </div>
             </div>
-
-            <!-- DATASET EVAL -->
-            <div class="analysis-tab-body" v-if="analysisSubView === 'eval'">
-              <section class="panel">
-                <div class="sub-head">
-                  <div>
-                    <h3>Evaluate a labeled split</h3>
-                    <p>Run the selected checkpoint over the built-in dataset split with live progress, accuracy,
-                      per-class results and misclassified examples.</p>
-                  </div>
-                  <span class="chip chip--static" v-if="evalBusy">progress {{ evalDone }} / {{ evalTotal || '…'
-                    }}</span>
-                </div>
-                <div class="eval-controls">
-                  <label class="field">
-                    <span>Dataset split</span>
-                    <select v-model="evalSplit" aria-label="Dataset split">
-                      <option value="train">Training</option>
-                      <option value="valid">Validation</option>
-                      <option value="test">Test</option>
-                    </select>
-                  </label>
-                  <label class="field field--narrow">
-                    <span>Image limit</span>
-                    <input v-model.number="evalLimit" class="input" aria-label="Image limit" type="number" min="1"
-                      placeholder="All images">
-                  </label>
-                  <button class="btn btn-primary" :disabled="evalBusy || liveBusy || cacheClearBusy" @click="runEval()">
-                    <svg class="icon icon--sm">
-                      <use href="#i-play" />
-                    </svg>
-                    {{ evalBusy ? 'Evaluating…' : 'Evaluate split' }}
-                  </button>
-                </div>
-                <div v-if="evalBusy" class="eval-progress">
-                  <div class="meter"><span :style="{ width: evalProgress + '%' }"></span></div>
-                  <p class="status-text" style="margin-top:6px">Evaluating: {{ evalDone }}/{{ evalTotal }} images
-                    classified…</p>
-                </div>
-              </section>
-
-              <template v-if="evalSummary">
-                <section class="panel panel--hud">
-                  <div class="panel-head">
-                    <h3>Evaluation summary · {{ evalSplit }}</h3>
-                    <span class="panel-meta">{{ evalSummary.n }} labeled images</span>
-                  </div>
-                  <div class="kpi-grid" style="margin-bottom:12px">
-                    <div class="kpi"><span>accuracy</span><b class="text-mint">{{ (evalSummary.accuracy *
-                        100).toFixed(1) }}%</b></div>
-                    <div class="kpi"><span>flagged</span><b>{{ evalSummary.flagged }}</b></div>
-                    <div class="kpi"><span>mean confidence</span><b>{{ evalSummary.mean_confidence != null ?
-                        (evalSummary.mean_confidence * 100).toFixed(1) + '%' : '—' }}</b></div>
-                    <div class="kpi"><span>labeled images</span><b>{{ evalSummary.n }}</b></div>
-                  </div>
-                  <div class="grid grid--2">
-                    <div>
-                      <p class="label">Class distribution and per-class accuracy</p>
-                      <div class="eval-bar-key"><span><i class="eval-key-count"></i> class count</span><span><i class="eval-key-accuracy"></i> accuracy</span></div>
-                      <div class="eval-bars" role="img" aria-label="Per-class image counts and evaluation accuracy">
-                        <div class="eval-bar-row" v-for="row in evalClassRows" :key="row.name">
-                          <span class="eval-bar-name">{{ row.name }}</span>
-                          <div class="eval-bar-track">
-                            <span class="eval-bar-count" :style="{ width: (evalSummary.n ? row.total / evalSummary.n * 100 : 0) + '%', background: colorFor(row.name, 0.3), borderColor: colorFor(row.name) }"></span>
-                            <span class="eval-bar-accuracy" :style="{ width: (row.accuracy * 100) + '%', background: colorFor(row.name) }"></span>
-                          </div>
-                          <span class="eval-bar-value">{{ row.total }} · {{ (row.accuracy * 100).toFixed(0) }}%</span>
-                        </div>
-                      </div>
-                    </div>
-                    <div>
-                      <p class="label">Images by class</p>
-                      <div class="eval-pie-layout" role="img" aria-label="Evaluation image distribution by true class">
-                        <svg class="eval-pie" viewBox="0 0 42 42" aria-hidden="true">
-                          <circle class="eval-pie-base" cx="21" cy="21" r="15.9155"></circle>
-                          <circle v-for="slice in evalPieSlices" :key="slice.name" class="eval-pie-slice"
-                            cx="21" cy="21" r="15.9155" :stroke="slice.color" :stroke-dasharray="slice.dash"
-                            :stroke-dashoffset="slice.offset"></circle>
-                          <text x="21" y="20" class="eval-pie-total" text-anchor="middle" dominant-baseline="middle">{{ evalSummary.n }}</text>
-                          <text x="21" y="24" class="eval-pie-caption" text-anchor="middle" dominant-baseline="middle">images</text>
-                        </svg>
-                        <div class="eval-pie-legend">
-                          <div class="eval-pie-legend-row" v-for="slice in evalPieSlices" :key="slice.name">
-                            <i :style="{ background: slice.color }"></i><span>{{ slice.name }}</span>
-                            <b>{{ slice.total }} · {{ (slice.share * 100).toFixed(0) }}%</b>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                    <div class="eval-confusions">
-                      <p class="label">Top confusions</p>
-                      <div class="chip-row" style="margin-top:8px">
-                        <span class="tag" v-for="c in evalSummary.confusions.slice(0, 8)" :key="c.true + c.predicted_as"
-                          :style="{ background: 'rgba(255,91,110,.12)', color: '#ffb9c1' }">
-                          {{ c.true }} → {{ c.predicted_as }} · {{ c.count }}
-                        </span>
-                      </div>
-                      <p class="muted" v-if="!evalSummary.confusions.length">No misclassifications in this run.</p>
-                      <a v-if="evalCsvUrl" :href="evalCsvUrl" class="download-link" style="margin-top:10px">
-                        <svg class="icon icon--sm">
-                          <use href="#i-download" />
-                        </svg>Download CSV
-                      </a>
-                    </div>
-                  </div>
-                  <div class="eval-class-table">
-                    <p class="label">Per-class results · all {{ evalClassRows.length }} classes</p>
-                    <div class="table-scroll">
-                      <table class="data-table">
-                        <thead><tr><th>Class</th><th>Images</th><th>Correct</th><th>Accuracy</th></tr></thead>
-                        <tbody>
-                          <tr v-for="row in evalClassRows" :key="row.name">
-                            <td><span class="tag" :style="{ background: colorFor(row.name, 0.16), color: colorFor(row.name) }">{{ row.name }}</span></td>
-                            <td>{{ row.total }}</td>
-                            <td>{{ row.correct }}</td>
-                            <td>{{ (row.accuracy * 100).toFixed(1) }}%</td>
-                          </tr>
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                </section>
-
-                <section class="panel" v-if="evalMisses.length">
-                  <div class="panel-head">
-                    <h3>Misclassified examples</h3>
-                    <span class="panel-meta">{{ evalMisses.length }} shown</span>
-                  </div>
-                  <div class="eval-misses">
-                    <div class="eval-miss" v-for="(item, i) in evalMisses" :key="i">
-                      <span class="miss-file" :title="item.image">{{ item.image }}</span>
-                      <span><span class="tag"
-                          :style="{ background: colorFor(item.true_class, 0.16), color: colorFor(item.true_class) }">{{
-                          item.true_class }}</span></span>
-                      <span class="miss-arrow">→ <span class="tag"
-                          :style="{ background: colorFor(item.predicted_class, 0.16), color: colorFor(item.predicted_class) }">{{
-                          item.predicted_class }}</span></span>
-                      <span class="num muted">{{ (item.confidence * 100).toFixed(0) }}%</span>
-                    </div>
-                  </div>
-                </section>
-              </template>
-
-              <div class="empty-state" v-if="!evalSummary && !evalBusy">
-                <svg class="icon">
-                  <use href="#i-lab" />
-                </svg>
-                <b>No evaluation yet</b>
-                <p>Choose a split and evaluate to see accuracy, per-class results and misclassified examples.</p>
-              </div>
+            <div v-if="aoiLocationMode === 'place' && aoiPlace" class="aoi-place-preview">
+              <label>Square AOI width
+                <select v-model.number="aoiPlaceSizeKm" class="input">
+                  <option v-for="size in aoiAreaOptions" :key="size" :value="size">{{ size }} km × {{ size }} km</option>
+                </select>
+              </label>
+              <p><b>Selected:</b> {{ aoiPlace.display_name }}</p>
+              <p><b>Bounds:</b> {{ aoiPlaceBoundsLabel }}</p>
             </div>
-
-            <!-- GEOSPATIAL AOI -->
-            <div class="analysis-tab-body" v-if="analysisSubView === 'geospatial'">
-              <div class="geo-grid">
-                <section class="panel geo-controls">
-                  <div>
-                    <p class="kicker">Geospatial workspace</p>
-                    <h3 style="margin:6px 0">Analyze an area of interest</h3>
-                    <p class="muted">Find a place or define coordinates, choose a small area, then classify it with the
-                      selected checkpoint.</p>
-                  </div>
-
-                  <div class="segmented" role="group" aria-label="AOI imagery source">
-                    <button type="button" :class="{ 'is-active': aoiMode === 'fetch' }" @click="setAoiMode('fetch')">
-                      <svg class="icon icon--sm">
-                        <use href="#i-globe" />
-                      </svg>Find a place
-                    </button>
-                    <button type="button" :class="{ 'is-active': aoiMode === 'upload' }" @click="setAoiMode('upload')">
-                      <svg class="icon icon--sm">
-                        <use href="#i-image" />
-                      </svg>Upload GeoTIFF
-                    </button>
-                    <button type="button" :class="{ 'is-active': aoiMode === 'demo' }" @click="setAoiMode('demo')">
-                      <svg class="icon icon--sm">
-                        <use href="#i-layers" />
-                      </svg>Demo
-                    </button>
-                  </div>
-
-                  <template v-if="aoiMode === 'fetch'">
-                    <div class="segmented" role="group" aria-label="Choose AOI location input">
-                      <button type="button" :class="{ 'is-active': aoiLocationMode === 'place' }"
-                        @click="aoiLocationMode = 'place'">Search by place</button>
-                      <button type="button" :class="{ 'is-active': aoiLocationMode === 'coordinates' }"
-                        @click="aoiLocationMode = 'coordinates'">Enter coordinates</button>
-                    </div>
-
-                    <div v-if="aoiLocationMode === 'place'" class="stack" style="gap:10px">
-                      <form class="place-search" @submit.prevent="searchAoiPlace()">
-                        <label class="field">
-                          <span>City or place</span>
-                          <input v-model="aoiPlaceQuery" class="input" type="search"
-                            placeholder="e.g. Analyze Paris, France" maxlength="120" @input="clearAoiPlaceSelection()">
-                        </label>
-                        <button class="btn" type="submit" :disabled="aoiPlaceBusy">
-                          <svg class="icon icon--sm">
-                            <use href="#i-search" />
-                          </svg>{{ aoiPlaceBusy ? 'Searching…' : 'Find' }}
-                        </button>
-                      </form>
-                      <p class="field-hint">Place names go to OpenStreetMap Nominatim (© OpenStreetMap contributors).
-                        Satellite tiles come from Esri World Imagery; imagery dates vary by location.</p>
-                      <p class="status-text" role="status">{{ aoiPlaceStatus }}</p>
-                      <div v-if="aoiPlaces.length" class="place-results" role="group" aria-label="Place search results">
-                        <button v-for="(place, index) in aoiPlaces" :key="place.place_id || index" type="button"
-                          class="place-option"
-                          :class="{ 'is-selected': aoiPlace && aoiPlace.place_id === place.place_id }"
-                          @click="selectAoiPlace(place)">
-                          <span>
-                            <b>{{ place.display_name }}</b>
-                            <small>{{ place.type || 'place' }} · {{ Number(place.latitude).toFixed(5) }}, {{
-                              Number(place.longitude).toFixed(5) }}</small>
-                          </span>
-                          <span class="pick-mark">{{ aoiPlace && aoiPlace.place_id === place.place_id ? 'selected' :
-                            'select' }}</span>
-                        </button>
-                      </div>
-                      <div v-if="aoiPlace" class="place-preview">
-                        <label class="field">
-                          <span>Square AOI width</span>
-                          <select v-model.number="aoiPlaceSizeKm" class="input">
-                            <option v-for="size in aoiAreaOptions" :key="size" :value="size">{{ size }} km × {{ size }}
-                              km</option>
-                          </select>
-                        </label>
-                        <p><b>Selected:</b> {{ aoiPlace.display_name }}</p>
-                        <p><b>Bounds:</b> {{ aoiPlaceBoundsLabel }}</p>
-                      </div>
-                    </div>
-
-                    <div v-else class="bbox-grid">
-                      <label class="field"><span>West longitude</span><input class="input" v-model.number="bbox.w"
-                          type="number" step="0.001" min="-180" max="180"></label>
-                      <label class="field"><span>South latitude</span><input class="input" v-model.number="bbox.s"
-                          type="number" step="0.001" min="-85" max="85"></label>
-                      <label class="field"><span>East longitude</span><input class="input" v-model.number="bbox.e"
-                          type="number" step="0.001" min="-180" max="180"></label>
-                      <label class="field"><span>North latitude</span><input class="input" v-model.number="bbox.n"
-                          type="number" step="0.001" min="-85" max="85"></label>
-                    </div>
-                  </template>
-
-                  <template v-else-if="aoiMode === 'upload'">
-                    <div class="aoi-upload-row">
-                      <input ref="aoiRasterInput" type="file" accept=".tif,.tiff,image/tiff" class="hidden"
-                        @change="setAoiRaster($event.target.files[0]); $event.target.value = ''">
-                      <button class="btn" type="button" @click="$refs.aoiRasterInput.click()">
-                        <svg class="icon icon--sm">
-                          <use href="#i-upload" />
-                        </svg>Choose GeoTIFF
-                      </button>
-                      <span class="muted">{{ aoiRaster ? aoiRaster.name + ' · ' + formatFileSize(aoiRaster.size) :
-                        'Georeferenced GeoTIFF, 3+ bands (bands 1–3 treated as RGB)' }}</span>
-                    </div>
-                  </template>
-
-                  <template v-else>
-                    <div class="aoi-demo-options" role="group" aria-label="Demo scenario">
-                      <button v-for="option in aoiDemoOptions" :key="option.id" type="button" class="demo-option"
-                        :class="{ 'is-active': aoiDemoScenario === option.id }" @click="aoiDemoScenario = option.id">
-                        <b>{{ option.name }}</b><small>{{ option.detail }}</small>
-                      </button>
-                    </div>
-                    <p class="field-hint">No imagery download needed. The Moscow demo uses the bundled mosaic when
-                      present; synthetic scenarios test the full pipeline offline.</p>
-                  </template>
-
-                  <div class="aoi-settings">
-                    <label class="field"><span>Tile size</span><input v-model.number="aoiTileSize" class="input"
-                        type="number" min="1" max="512"></label>
-                    <label class="field"><span>Stride</span><input v-model.number="aoiStride" class="input"
-                        type="number" min="1" :max="aoiTileSize"></label>
-                    <button class="btn btn-primary" :disabled="aoiBusy" @click="fetchAoi()">
-                      <svg class="icon icon--sm">
-                        <use href="#i-play" />
-                      </svg>
-                      {{ aoiRunLabel() }}
-                    </button>
-                  </div>
-                  <div v-if="aoiBusy" class="busy-line" aria-hidden="true"></div>
-                  <p class="status-text" role="status">{{ aoiStatus }}</p>
-                  <p class="field-hint">Scene classification only. Object detection is separate and needs YOLO weights.
-                  </p>
-                </section>
-
-                <section class="panel geo-map-panel">
-                  <template v-if="aoiSummary && aoiGrid">
-                    <div class="map-toolbar">
-                      <div>
-                        <p class="kicker">Spatial results</p>
-                        <h3>Classified tile grid</h3>
-                      </div>
-                      <div class="row">
-                        <div class="segmented" role="group" aria-label="Tile map coloring">
-                          <button type="button" :class="{ 'is-active': aoiMapMode === 'class' }"
-                            @click="aoiMapMode = 'class'">Class</button>
-                          <button type="button" :class="{ 'is-active': aoiMapMode === 'confidence' }"
-                            @click="aoiMapMode = 'confidence'">Confidence</button>
-                        </div>
-                        <select v-model="aoiClassFilter" aria-label="Filter map by predicted class" style="width:auto">
-                          <option value="all">All classes</option>
-                          <option v-for="name in aoiSummary.class_names" :key="name" :value="name">{{ name }}</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    <div class="kpi-grid">
-                      <div class="kpi"><span>tiles classified</span><b>{{ aoiSummary.tiles }}</b></div>
-                      <div class="kpi"><span>CRS</span><b class="kpi-text">{{ aoiSummary.crs }}</b></div>
-                      <div class="kpi"><span>raster size</span><b class="kpi-text">{{ aoiSummary.width }} × {{
-                          aoiSummary.height }}</b></div>
-                      <div class="kpi"><span>classifier</span><b class="kpi-text">{{ aoiRun }}</b></div>
-                    </div>
-                    <p class="field-hint"><b>Area:</b> {{ aoiResultLocation }}</p>
-
-                    <section class="briefing" v-if="aoiBriefing" aria-labelledby="aoi-briefing-title">
-                      <div>
-                        <p class="kicker">AOI briefing</p>
-                        <h4 id="aoi-briefing-title">What the GeoTIFF shows</h4>
-                        <p class="muted" style="margin-top:4px">{{ aoiBriefing.interpretation }}</p>
-                      </div>
-                      <div class="briefing-grid">
-                        <div class="kpi"><span>most frequent scene label</span><b class="kpi-text">{{
-                            aoiBriefing.dominant_class?.name || '—' }}</b></div>
-                        <div class="kpi"><span>share of tile predictions</span><b>{{ aoiBriefing.dominant_class ?
-                            (aoiBriefing.dominant_class.share * 100).toFixed(1) + '%' : '—' }}</b></div>
-                        <div class="kpi"><span>mean model confidence</span><b>{{ aoiBriefing.confidence.mean !== null ?
-                            (aoiBriefing.confidence.mean * 100).toFixed(1) + '%' : '—' }}</b></div>
-                        <div class="kpi"><span>tiles flagged to review</span><b>{{ aoiBriefing.low_confidence.tiles }} /
-                            {{ aoiBriefing.tile_count }}</b></div>
-                      </div>
-                      <div class="class-mix" aria-label="Class distribution by tile">
-                        <div v-for="row in aoiBriefing.class_mix" :key="row.name" class="class-mix-row">
-                          <div class="class-mix-label">
-                            <span><i :style="{ background: colorFor(row.name) }"></i>{{ row.name }}</span>
-                            <small>{{ row.tiles }} tiles · {{ (row.share * 100).toFixed(1) }}% · conf {{
-                              row.mean_confidence !== null ? (row.mean_confidence * 100).toFixed(1) + '%' : '—'
-                              }}</small>
-                          </div>
-                          <div class="class-mix-track">
-                            <span :style="{ width: (row.share * 100) + '%', background: colorFor(row.name) }"></span>
-                          </div>
-                        </div>
-                      </div>
-                      <div class="review-tiles" v-if="aoiBriefing.review_tiles.length">
-                        <span v-for="tile in aoiBriefing.review_tiles" :key="tile.col + '-' + tile.row">
-                          ({{ tile.col }}, {{ tile.row }}) · {{ tile.class }} · {{ (tile.confidence * 100).toFixed(1)
-                          }}%
-                        </span>
-                      </div>
-                      <p class="field-hint">Tile-level scene labels — not pixel segmentation. Shares are counts of tile
-                        predictions, not land-area percentages. Confidence is a model score, not accuracy.</p>
-                      <p class="field-hint">Source: {{ aoiBriefing.source }} · {{ aoiBriefing.raster.width }} × {{
-                        aoiBriefing.raster.height }} px · {{ aoiBriefing.raster.crs }} · tile {{
-                        aoiBriefing.raster.tile_size }} / stride {{ aoiBriefing.raster.stride }}</p>
-                    </section>
-
-                    <div>
-                      <div class="map-toolbar">
-                        <p class="field-hint">Tile-index map · select a cell to inspect its prediction.</p>
-                        <span class="field-hint" v-if="aoiClassFilter !== 'all'">filtered: {{ aoiClassFilter }}</span>
-                      </div>
-                      <svg class="tile-map" :viewBox="'0 0 ' + aoiGrid.width + ' ' + aoiGrid.height" role="img"
-                        aria-label="Spatial tile classification grid" preserveAspectRatio="xMidYMid meet">
-                        <rect v-for="tile in aoiTiles" :key="tile.col + '-' + tile.row" class="tile-cell"
-                          :class="{ 'is-selected': selectedAoiTile && selectedAoiTile.col === tile.col && selectedAoiTile.row === tile.row }"
-                          :x="aoiGrid.columnIndex[tile.col] + 0.04" :y="aoiGrid.rowIndex[tile.row] + 0.04" width="0.92"
-                          height="0.92" rx="0.06" :fill="tileColor(tile)"
-                          :opacity="aoiMapMode === 'confidence' ? 0.95 : 1" tabindex="0" role="button"
-                          :aria-label="'Inspect ' + tile.predicted_class + ' tile at column ' + tile.col + ', row ' + tile.row"
-                          @click="selectAoiTile(tile)" @keydown.enter="selectAoiTile(tile)">
-                          <title>{{ tile.predicted_class }} · {{ (tile.confidence * 100).toFixed(1) }}% · {{ tile.crs }}
-                            · {{ Number(tile.center_x).toFixed(5) }}, {{ Number(tile.center_y).toFixed(5) }}</title>
-                        </rect>
-                      </svg>
-                    </div>
-
-                    <div v-if="aoiMapMode === 'confidence'" class="confidence-legend">
-                      <span>low confidence</span><i></i><span>high confidence</span>
-                    </div>
-                    <div v-else class="class-legend" aria-label="Class legend — click to filter">
-                      <button v-for="(count, name) in aoiSummary.per_class" :key="name" type="button" class="class-pill"
-                        @click="aoiClassFilter = aoiClassFilter === name ? 'all' : name">
-                        <i :style="{ background: colorFor(name) }"></i>{{ name }} <b>{{ count }}</b>
-                      </button>
-                    </div>
-
-                    <section class="inspector" v-if="selectedAoiTile">
-                      <div class="inspector-head">
-                        <div>
-                          <p class="kicker">Selected tile</p>
-                          <h4>Column {{ selectedAoiTile.col }} · Row {{ selectedAoiTile.row }}</h4>
-                        </div>
-                        <span class="tag"
-                          :style="{ background: colorFor(selectedAoiTile.predicted_class, 0.16), color: colorFor(selectedAoiTile.predicted_class) }">{{
-                          selectedAoiTile.predicted_class }}</span>
-                      </div>
-                      <div class="inspector-metrics">
-                        <span>confidence <b>{{ (selectedAoiTile.confidence * 100).toFixed(1) }}%</b></span>
-                        <span>centre <b>{{ Number(selectedAoiTile.center_x).toFixed(5) }}, {{
-                            Number(selectedAoiTile.center_y).toFixed(5) }}</b></span>
-                        <span v-if="selectedAoiTile.before_class">earlier label <b>{{ selectedAoiTile.before_class
-                            }}</b></span>
-                        <span v-if="selectedAoiTile.class_changed" class="text-amber">label differs between dates</span>
-                      </div>
-                      <div class="inspector-topk" v-if="selectedAoiTile.top_k && selectedAoiTile.top_k.length">
-                        <div class="topk-row" v-for="entry in selectedAoiTile.top_k" :key="entry[0]">
-                          <span>{{ entry[0] }}</span>
-                          <div class="meter"><span
-                              :style="{ width: (entry[1] * 100) + '%', background: colorFor(entry[0]) }"></span></div>
-                          <b>{{ (entry[1] * 100).toFixed(1) }}%</b>
-                        </div>
-                      </div>
-                      <button class="link-btn" type="button" :disabled="aoiTileBusy || chatBusy"
-                        @click="askAboutTile(selectedAoiTile)">
-                        {{ aoiTileBusy ? 'Preparing tile…' : 'Ask the agent about this tile' }}
-                      </button>
-                      <div class="review-controls" v-if="aoiSessionId">
-                        <label class="field">
-                          <span>Corrected class</span>
-                          <select v-model="aoiCorrectionClass" aria-label="Corrected tile class">
-                            <option v-for="name in aoiSummary.class_names" :key="name" :value="name">{{ name }}</option>
-                          </select>
-                        </label>
-                        <label class="field field--wide">
-                          <span>Review note</span>
-                          <input v-model="aoiCorrectionNote" class="input" maxlength="500" placeholder="Optional note">
-                        </label>
-                        <div class="review-actions">
-                          <button class="btn btn-sm" type="button" :disabled="aoiReviewBusy"
-                            @click="saveAoiCorrection('accept')">Confirm</button>
-                          <button class="btn btn-sm" type="button" :disabled="aoiReviewBusy"
-                            @click="saveAoiCorrection('correct')">Correct</button>
-                          <button class="btn btn-sm" type="button" :disabled="aoiReviewBusy"
-                            @click="saveAoiCorrection('reject')">Reject</button>
-                        </div>
-                      </div>
-                      <p class="field-hint" role="status">
-                        {{ aoiReviewHint }}
-                      </p>
-                    </section>
-
-                    <div class="download-row" v-if="aoiDownloads">
-                      <a v-for="(url, name) in aoiDownloads" :key="name" :href="url"
-                        :download="aoiDownloadFilename(name)" class="download-link">
-                        <svg class="icon icon--sm">
-                          <use href="#i-download" />
-                        </svg>{{ aoiDownloadLabel(name) }}
-                      </a>
-                      <a v-if="aoiSessionId" :href="'/api/sessions/' + aoiSessionId + '/geojson'"
-                        download="satscene-predictions.geojson" class="download-link">
-                        <svg class="icon icon--sm">
-                          <use href="#i-download" />
-                        </svg>Tile-centre GeoJSON
-                      </a>
-                    </div>
-                    <a v-else-if="aoiSessionId" :href="'/api/sessions/' + aoiSessionId + '/geojson'"
-                      download="satscene-predictions.geojson" class="download-link">
-                      <svg class="icon icon--sm">
-                        <use href="#i-download" />
-                      </svg>Tile-centre GeoJSON
-                    </a>
-
-                    <img v-if="aoiPreview" :src="aoiPreview" class="aoi-preview"
-                      alt="AOI thematic classification preview">
-                    <p class="field-hint" v-if="aoiProvenance?.attribution">Source: {{ aoiProvenance.source }} · {{
-                      aoiProvenance.attribution }}</p>
-                    <p class="field-hint" v-if="aoiProvenance?.synthetic">Synthetic demo only — use it to test the
-                      workflow and exports, not to assess model accuracy.</p>
-                  </template>
-                  <div v-else class="empty-state">
-                    <svg class="icon">
-                      <use href="#i-globe" />
-                    </svg>
-                    <b>No AOI analyzed yet</b>
-                    <p>Run a classification to inspect the spatial tile grid, confidence and class distribution.</p>
-                  </div>
-                </section>
-              </div>
             </div>
-
-            <!-- TEMPORAL COMPARISON -->
-            <div class="analysis-tab-body" v-if="analysisSubView === 'temporal'">
-              <section class="panel">
-                <div class="sub-head">
-                  <div>
-                    <p class="kicker">Temporal monitoring</p>
-                    <h3>Compare two satellite dates</h3>
-                    <p>Upload pixel-aligned GeoTIFFs (same CRS, transform, width and height). The same model and tile
-                      grid are used for both dates.</p>
-                  </div>
-                  <span class="chip chip--static chip--on"
-                    v-if="aoiSummary && aoiResultKind === 'comparison'">after-date grid loaded</span>
-                </div>
-
-                <div class="row" style="margin-bottom:12px">
-                  <button v-for="option in comparisonDemoOptions" :key="option.id" type="button" class="btn btn-sm"
-                    :disabled="comparisonDemoBusy" @click="loadComparisonDemo(option)">
-                    <svg class="icon icon--sm">
-                      <use href="#i-layers" />
-                    </svg>{{ option.label }} demo
-                  </button>
-                </div>
-
-                <div class="compare-grid">
-                  <div class="date-field">
-                    <span>Earlier image</span>
-                    <input class="input" type="text" v-model="comparisonBeforeLabel"
-                      placeholder="Date or label (e.g. 2022)" aria-label="Earlier image label">
-                    <input ref="compareBeforeFile" type="file" accept=".tif,.tiff,image/tiff" class="hidden"
-                      @change="setComparisonFile('comparisonBefore', $event.target.files[0]); $event.target.value = ''">
-                    <button class="date-file-btn" type="button" @click="$refs.compareBeforeFile.click()">
-                      <svg class="icon icon--sm">
-                        <use href="#i-upload" />
-                      </svg>{{ comparisonBefore ? 'Replace earlier GeoTIFF' : 'Choose earlier GeoTIFF' }}
-                    </button>
-                    <small>{{ comparisonBefore ? comparisonBefore.name : 'No file selected' }}</small>
-                  </div>
-                  <div class="date-field">
-                    <span>Later image</span>
-                    <input class="input" type="text" v-model="comparisonAfterLabel"
-                      placeholder="Date or label (e.g. 2025)" aria-label="Later image label">
-                    <input ref="compareAfterFile" type="file" accept=".tif,.tiff,image/tiff" class="hidden"
-                      @change="setComparisonFile('comparisonAfter', $event.target.files[0]); $event.target.value = ''">
-                    <button class="date-file-btn" type="button" @click="$refs.compareAfterFile.click()">
-                      <svg class="icon icon--sm">
-                        <use href="#i-upload" />
-                      </svg>{{ comparisonAfter ? 'Replace later GeoTIFF' : 'Choose later GeoTIFF' }}
-                    </button>
-                    <small>{{ comparisonAfter ? comparisonAfter.name : 'No file selected' }}</small>
-                  </div>
-                </div>
-
-                <div class="row" style="margin-top:12px">
-                  <button class="btn btn-primary" :disabled="comparisonBusy || !comparisonBefore || !comparisonAfter"
-                    @click="compareDates()">
-                    <svg class="icon icon--sm">
-                      <use href="#i-play" />
-                    </svg>{{ comparisonBusy ? 'Comparing dates…' : 'Compare dates' }}
-                  </button>
-                  <span class="field-hint" v-if="comparisonDemoBusy">Loading aligned demo pair…</span>
-                </div>
-                <div v-if="comparisonBusy" class="busy-line" aria-hidden="true"></div>
-                <p class="status-text" role="status">{{ comparisonStatus }}</p>
-              </section>
-
-              <section class="panel panel--hud" v-if="comparisonResult">
-                <div class="row row--between" style="margin-bottom:12px">
-                  <div class="compare-summary">
-                    <div class="kpi"><span>{{ comparisonResult.before.label }}</span><b>{{ comparisonResult.before.tiles
-                        }} tiles</b></div>
-                    <span class="compare-arrow">→</span>
-                    <div class="kpi"><span>{{ comparisonResult.after.label }}</span><b>{{ comparisonResult.after.tiles
-                        }} tiles</b></div>
-                  </div>
-                  <div class="row">
-                    <button class="btn btn-sm" type="button" @click="analysisSubView = 'geospatial'">Open after-date
-                      tile grid</button>
-                    <button class="btn btn-sm" type="button" @click="askAboutChange()">
-                      <svg class="icon icon--sm">
-                        <use href="#i-spark" />
-                      </svg>Ask agent
-                    </button>
-                  </div>
-                </div>
-                <p class="caveat">Modelled class-share change, not pixel-wise change detection. Interpret shifts as
-                  screening signals; predictions may be wrong.</p>
-
-                <div class="table-scroll" style="margin-top:10px">
-                  <table class="change-table">
-                    <thead>
-                      <tr>
-                        <th>class</th>
-                        <th>{{ comparisonResult.before.label }}</th>
-                        <th>{{ comparisonResult.after.label }}</th>
-                        <th>share change</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr v-for="row in comparisonResult.comparison.rows" :key="row.class">
-                        <td><span class="change-class-dot" :style="{ background: colorFor(row.class) }"></span>{{
-                          row.class }}</td>
-                        <td>{{ (row.share_a * 100).toFixed(1) }}% · {{ row.tiles_a }}</td>
-                        <td>{{ (row.share_b * 100).toFixed(1) }}% · {{ row.tiles_b }}</td>
-                        <td :class="row.change_pp > 0 ? 'change-positive' : row.change_pp < 0 ? 'change-negative' : ''">
-                          {{ row.change_pp > 0 ? '+' : '' }}{{ row.change_pp.toFixed(1) }} pp
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-
-                <div v-if="comparisonResult.comparison.tile_transitions?.length" style="margin-top:14px">
-                  <h4 style="font-size:13px;margin-bottom:4px">Tile label transitions · {{
-                    comparisonResult.comparison.tile_changes }} changed</h4>
-                  <p class="field-hint">Counts compare the model's discrete tile labels at matching grid positions; they
-                    are not pixel-level change areas.</p>
-                  <div class="transition-list" style="margin-top:8px">
-                    <div class="transition-item" v-for="transition in comparisonResult.comparison.tile_transitions"
-                      :key="transition.before_class + transition.after_class">
-                      <span class="tag"
-                        :style="{ background: colorFor(transition.before_class, 0.16), color: colorFor(transition.before_class) }">{{
-                        transition.before_class }}</span>
-                      <span class="compare-arrow">→</span>
-                      <span class="tag"
-                        :style="{ background: colorFor(transition.after_class, 0.16), color: colorFor(transition.after_class) }">{{
-                        transition.after_class }}</span>
-                      <b>{{ transition.tiles }} tile{{ transition.tiles === 1 ? '' : 's' }}</b>
-                    </div>
-                  </div>
-                </div>
-
-                <p class="field-hint" style="margin-top:10px">CRS {{ comparisonResult.grid.crs }} · {{
-                  comparisonResult.grid.width }} × {{ comparisonResult.grid.height }} px · {{ comparisonResult.run }}
-                </p>
-              </section>
+            <div v-else class="bbox-controls">
+              <label>West longitude<input class="input" v-model.number="bbox.w" type="number" step="0.001" min="-180" max="180"></label>
+              <label>South latitude<input class="input" v-model.number="bbox.s" type="number" step="0.001" min="-85" max="85"></label>
+              <label>East longitude<input class="input" v-model.number="bbox.e" type="number" step="0.001" min="-180" max="180"></label>
+              <label>North latitude<input class="input" v-model.number="bbox.n" type="number" step="0.001" min="-85" max="85"></label>
             </div>
-          </section><!-- ══════════ DETECTION ══════════ -->
-          <section class="view-panel" :class="{ active: view === 'detect' }" aria-label="Detection">
-            <header class="view-head">
+          </div>
+          <div v-else-if="aoiMode === 'upload'" class="aoi-upload-control">
+            <input ref="aoiRasterInput" type="file" accept=".tif,.tiff,image/tiff" class="hidden"
+                   @change="setAoiRaster($event.target.files[0]); $event.target.value = ''">
+            <button class="secondary-btn" @click="$refs.aoiRasterInput.click()">Choose GeoTIFF</button>
+            <span class="muted">{{ aoiRaster ? `${aoiRaster.name} · ${formatFileSize(aoiRaster.size)}` : 'Georeferenced GeoTIFF, 3+ bands (bands 1–3 are treated as RGB)' }}</span>
+          </div>
+          <div v-else class="aoi-demo-control">
+            <b>Test the complete pipeline locally</b>
+            <p class="map-hint">Uses the project’s Moscow demo GeoTIFF when available; otherwise creates a small synthetic GeoTIFF. No imagery download is needed for this demo.</p>
+          </div>
+          <div class="tile-settings">
+            <label>Tile size
+              <input v-model.number="aoiTileSize" class="input" type="number" min="1" max="512">
+            </label>
+            <label>Stride <span class="muted">overlap when smaller</span>
+              <input v-model.number="aoiStride" class="input" type="number" min="1" :max="aoiTileSize">
+            </label>
+            <button class="btn-primary" :disabled="aoiBusy" @click="fetchAoi()">
+              {{ aoiBusy ? 'Analyzing…' : aoiMode === 'demo' ? 'Run demo' : aoiMode === 'upload' ? 'Classify GeoTIFF' : 'Fetch imagery & classify' }}</button>
+          </div>
+          <ol class="aoi-workflow-steps" aria-label="How AOI analysis works">
+            <li><span>1</span><div><b>Choose area</b><small>Place, coordinates, or GeoTIFF</small></div></li>
+            <li><span>2</span><div><b>Prepare imagery</b><small>Fetch tiles into a georeferenced GeoTIFF</small></div></li>
+            <li><span>3</span><div><b>Classify tiles</b><small>Run the selected project checkpoint</small></div></li>
+            <li><span>4</span><div><b>Review and export</b><small>Map, GeoTIFFs, CSV, GeoJSON, agent context</small></div></li>
+          </ol>
+          <p class="map-hint">This workspace performs scene classification. Object detection is separate and requires YOLO weights.</p>
+          <p class="geo-status" role="status">{{ aoiStatus }}</p>
+        </div>
+
+        <div class="card geo-results-card">
+          <div class="geo-results-head">
+            <div><p class="geo-kicker">Spatial results</p><h3>Classified tile grid</h3></div>
+            <select v-if="aoiSummary" v-model="aoiClassFilter" aria-label="Filter map by predicted class">
+              <option value="all">All classes</option>
+              <option v-for="name in aoiSummary.class_names" :key="name" :value="name">{{ name }}</option>
+            </select>
+          </div>
+          <div v-if="aoiSummary && aoiGrid" class="space-y-3">
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div class="kpi-sm"><span>Tiles classified</span><b>{{ aoiSummary.tiles }}</b></div>
+              <div class="kpi-sm"><span>Coordinate system</span><b class="geo-kpi-value">{{ aoiSummary.crs }}</b></div>
+              <div class="kpi-sm"><span>Raster size</span><b class="geo-kpi-value">{{ aoiSummary.width }} × {{ aoiSummary.height }}</b></div>
+              <div class="kpi-sm"><span>Classifier</span><b class="geo-kpi-value">{{ aoiRun }}</b></div>
+            </div>
+            <p class="map-hint"><b>Area:</b> {{ aoiResultLocation }}</p>
+            <section v-if="aoiBriefing" class="aoi-briefing" aria-labelledby="aoi-briefing-title">
               <div>
-                <p class="kicker">Object detection</p>
-                <h2 class="view-title">Region counts and segmentation</h2>
-                <p class="view-lede">The available YOLO model counts detected regions across this project's 14 scene
-                  classes. These labels are not individual cars or buildings. Bounding boxes appear for this
-                  detection model; pixel masks appear only when a segmentation model supplies them.</p>
+                <p class="geo-kicker">AOI briefing</p>
+                <h4 id="aoi-briefing-title">What the GeoTIFF shows</h4>
+                <p class="map-hint">{{ aoiBriefing.interpretation }}</p>
               </div>
-            </header>
-
-            <div class="stack">
-              <section class="panel stack">
-                <div class="detection-controls">
-                  <label class="field">
-                    <span>Detector</span>
-                    <select v-model="detectKind" aria-label="Detector model">
-                      <option value="scene">Scene classes (project fine-tuned)</option>
-                      <option value="segment" :disabled="!detector.segment_available">
-                        Instance segmentation{{ detector.segment_available ? '' : ' (weights not installed)' }}
-                      </option>
-                    </select>
-                  </label>
-                  <label class="field field--narrow">
-                    <span>Confidence threshold</span>
-                    <input v-model.number="detectConf" type="number" step="0.05" min="0.05" max="0.95" class="input">
-                  </label>
+              <div class="aoi-briefing-metrics">
+                <div class="kpi-sm">
+                  <span>Most frequent scene label</span>
+                  <b>{{ aoiBriefing.dominant_class?.name || "—" }}</b>
                 </div>
-                <div class="dropzone" :class="{ 'is-dragging': dragDetect }" role="button" tabindex="0"
-                  @click="$refs.fileDetect.click()" @keydown.enter="$refs.fileDetect.click()"
-                  @dragover.prevent="dragDetect = true" @dragleave="dragDetect = false"
-                  @drop.prevent="dragDetect = false; onDropDetect($event.dataTransfer.files)">
-                  <span class="dropzone-icon"><svg class="icon icon--lg">
-                      <use href="#i-detect" />
-                    </svg></span>
-                  <h3>Drop a satellite image</h3>
-                  <p>JPEG · PNG · TIFF — counts and annotated detections appear below</p>
-                  <input ref="fileDetect" type="file" accept=".jpg,.jpeg,.png,.tif" class="hidden"
-                    @change="onDropDetect($event.target.files)">
+                <div class="kpi-sm">
+                  <span>Share of tile predictions</span>
+                  <b>{{ aoiBriefing.dominant_class ? (aoiBriefing.dominant_class.share * 100).toFixed(1) + "%" : "—" }}</b>
                 </div>
-                <div v-if="detectBusy" class="busy-line" aria-hidden="true"></div>
-                <p class="status-text" role="status">{{ detectStatus }}</p>
-              </section>
-
-              <section class="panel panel--hud" v-if="detectResult">
-                <div class="detection-summary">
-                  <div class="kpi"><span>detected regions</span><b>{{ detectResult.count }}</b></div>
-                  <div class="kpi"><span>model</span><b class="kpi-text">{{ detectResult.model }}</b></div>
-                  <div class="kpi"><span>inference</span><b>{{ detectResult.elapsed_s }} s</b></div>
+                <div class="kpi-sm">
+                  <span>Mean model confidence</span>
+                  <b>{{ aoiBriefing.confidence.mean !== null ? (aoiBriefing.confidence.mean * 100).toFixed(1) + "%" : "—" }}</b>
                 </div>
-
-                <div v-if="detectionClassCounts.length" class="detection-counts"
-                  aria-label="Detected region counts by class">
-                  <span v-for="entry in detectionClassCounts" :key="entry.name" class="detection-count">
-                    <span class="change-class-dot" :style="{ background: colorFor(entry.name) }"></span>{{ entry.name }}
-                    <b>{{ entry.count }}</b>
-                  </span>
+                <div class="kpi-sm">
+                  <span>Tiles flagged to review</span>
+                  <b>{{ aoiBriefing.low_confidence.tiles }} / {{ aoiBriefing.tile_count }}</b>
                 </div>
-                <p v-else class="muted">No regions matched the selected confidence threshold.</p>
-
-                <div v-if="detectResult.image_url" class="detection-preview">
-                  <img ref="detectImage" :src="detectResult.image_url"
-                    alt="Uploaded satellite image with detection overlay" @load="renderDetectionOverlay()">
-                  <canvas id="detect-canvas" ref="detectCanvas"
-                    aria-label="Detection boxes or instance masks overlay"></canvas>
-                </div>
-
-                <p v-if="detectResult.segmentation_available" class="field-hint">Instance masks were returned by the
-                  selected segmentation model.</p>
-                <p v-else-if="detectResult.segmentation_supported" class="field-hint">This segmentation model returned
-                  no instance masks for the current image.</p>
-                <p v-else class="caveat">This checkpoint is detection-only: the overlay shows bounding boxes, not object
-                  masks. True instance segmentation needs a segmentation checkpoint; pixel-wise semantic segmentation
-                  needs a model trained with pixel labels. Qwen can describe the image, but does not produce verified
-                  masks.</p>
-
-                <div class="chip-row" style="margin-top:10px">
-                  <span v-for="d in detectResult.detections" :key="d.class + d.box.x" class="tag"
-                    :style="{ background: colorFor(d.class, 0.16), color: colorFor(d.class) }">
-                    {{ d.class }} · {{ (d.confidence * 100).toFixed(0) }}%
-                  </span>
-                </div>
-
-                <div class="row" style="margin-top:12px">
-                  <button class="btn btn-sm" type="button" @click="askAboutDetection()">
-                    <svg class="icon icon--sm">
-                      <use href="#i-spark" />
-                    </svg>Ask Qwen to review the detections
-                  </button>
-                </div>
-              </section>
-
-              <div class="empty-state" v-else-if="!detectBusy">
-                <svg class="icon">
-                  <use href="#i-detect" />
-                </svg>
-                <b>No detection run yet</b>
-                <p>Drop an image above to count detected regions and overlay the model's predictions.</p>
               </div>
-            </div>
-          </section>
-
-          <!-- ══════════ AGENT CHAT ══════════ -->
-          <section class="view-panel" :class="{ active: view === 'chat' }" aria-label="Agent chat">
-            <header class="view-head">
-              <div>
-                <p class="kicker">On-device analyst</p>
-                <h2 class="view-title">Agent chat</h2>
-                <p class="view-lede">Ask about the current analysis or attach an image for a visual read. Everything
-                  runs locally with Qwen. Answers distinguish scene labels, confidence, tile counts, and CRS-aware
-                  coordinates; evidence sources are listed in each message trace.</p>
-                <p class="chat-context-line" v-if="agent.context">
-                  Active analysis · {{ agent.context.tiles }} tiles
-                  <span v-if="agent.context.location"> · {{ agent.context.location }}</span>
-                  <span v-if="agent.context.crs"> · {{ agent.context.crs }}</span>
-                  <span v-if="agent.context.tile_size"> · {{ agent.context.tile_size }} px tiles / {{ agent.context.stride || agent.context.tile_size }} px stride</span>
-                </p>
+              <div class="aoi-class-mix" aria-label="Class distribution by tile">
+                <div v-for="row in aoiBriefing.class_mix" :key="row.name" class="aoi-class-mix-row">
+                  <div class="aoi-class-mix-label">
+                    <span><i :style="{ background: colorFor(row.name) }"></i>{{ row.name }}</span>
+                    <small>{{ row.tiles }} tiles · {{ (row.share * 100).toFixed(1) }}% · mean confidence
+                      {{ row.mean_confidence !== null ? (row.mean_confidence * 100).toFixed(1) + "%" : "—" }}</small>
+                  </div>
+                  <div class="aoi-class-mix-track">
+                    <span :style="{ width: `${row.share * 100}%`, background: colorFor(row.name) }"></span>
+                  </div>
+                </div>
               </div>
-              <div class="view-head-actions">
-                <span class="agent-pill" :class="{ 'is-ready': agent.loaded }">
-                  <span class="dot" :class="agent.loaded ? 'dot--on' : 'dot--idle'"></span>
-                  {{ agent.loaded ? 'Qwen ready' : 'Loading Qwen' }}
+              <div v-if="aoiBriefing.review_tiles.length" class="aoi-review-list">
+                <b>Lowest-confidence tiles</b>
+                <span v-for="tile in aoiBriefing.review_tiles" :key="`${tile.col}-${tile.row}`">
+                  ({{ tile.col }}, {{ tile.row }}) · {{ tile.class }} · {{ (tile.confidence * 100).toFixed(1) }}%
                 </span>
-                <span v-if="agent.context?.change_available" class="chip chip--static chip--on">date context
-                  ready</span>
-                <button class="btn btn-sm" type="button" :disabled="!messages.length || chatBusy" @click="clearChat()">
-                  <svg class="icon icon--sm">
-                    <use href="#i-trash" />
-                  </svg>New chat
-                </button>
               </div>
-            </header>
-
-            <div class="chat-shell" :class="{ 'chat-dragging': chatDragging }" @dragover.prevent="chatDragging = true"
-              @dragleave.prevent="chatDragging = false"
-              @drop.prevent="chatDragging = false; onChatDrop($event.dataTransfer.files)">
-              <div id="chat-log" class="chat-transcript" aria-live="polite" aria-label="Conversation">
-                <p v-if="!messages.length" class="chat-placeholder">
-                  Ask about your current analysis, or attach a satellite image and ask the agent to inspect it.
-                  Drag and drop an image anywhere in this panel to attach it.
-                </p>
-                <div v-for="(m, i) in visibleMessages" :key="i" class="bubble" :class="m.role">
-                  <span class="message-author">{{ m.role === 'user' ? 'You' : 'SatScene agent' }}</span>
-                  <img v-if="m.image" :src="m.image" class="chat-image" :alt="m.imageLabel || 'Image attached to chat'">
-                  <span v-if="m.imageLabel" class="image-filename">{{ m.imageLabel }}</span>
-                  <div v-if="m.text" class="whitespace-pre-wrap">{{ m.text }}<span v-if="m.streaming"
-                      class="stream-caret" aria-label="Generating"></span></div>
-                  <div v-if="m.pending && !m.text" class="thinking-state" role="status"
-                    aria-label="Generating response">
-                    <span class="thinking-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-                    <span>{{ m.status || 'Thinking…' }}</span>
-                  </div>
-                  <div v-if="m.trace?.length" class="tools">{{ traceSummary(m.trace) }}</div>
-                  <span v-if="m.elapsed !== null && m.elapsed !== undefined" class="message-meta">Generated in {{
-                    m.elapsed }}s</span>
-                </div>
-              </div>
-
-              <div class="chat-suggestions">
-                <span class="suggestion-label">Try asking</span>
-                <button v-for="chip in chatChips" :key="chip.q" class="chip" type="button"
-                  :disabled="chatBusy || (chip.requiresImage && !activeChatImage && !chatImageFile)"
-                  @click="send(chip.q)">{{ chip.label }}</button>
-              </div>
-
-              <div v-if="activeChatImage" class="chat-attachment-preview">
-                <img v-if="activeChatImage.url" :src="activeChatImage.url" :alt="activeChatImage.label">
-                <div class="attachment-details">
-                  <b>{{ activeChatImage.label }}</b>
-                  <span>Active image · sent with each follow-up</span>
-                </div>
-                <button class="attachment-remove" type="button" title="Stop using this image"
-                  aria-label="Stop using this image" :disabled="chatBusy" @click="clearActiveChatImage()">✕</button>
-              </div>
-
-              <div v-if="chatImageFile" class="chat-attachment-preview">
-                <img v-if="chatImagePreview" :src="chatImagePreview" :alt="chatImageFile.name">
-                <div class="attachment-details">
-                  <b>{{ chatImageFile.name }}</b>
-                  <span>{{ formatFileSize(chatImageFile.size) }} · ready to send</span>
-                </div>
-                <button class="attachment-remove" type="button" title="Remove image" aria-label="Remove image"
-                  @click="removeChatImage()">✕</button>
-              </div>
-
-              <div class="chat-composer">
-                <input type="file" ref="chatFile" accept=".jpg,.jpeg,.png,.webp,.tif,.tiff" class="hidden"
-                  @change="setChatImage($event.target.files[0]); $event.target.value = ''">
-                <button class="attach-image-button" type="button" title="Attach an image" aria-label="Attach an image"
-                  :disabled="chatBusy" @click="$refs.chatFile.click()">
-                  <svg class="icon icon--sm">
-                    <use href="#i-paperclip" />
-                  </svg>
-                </button>
-                <textarea v-model="chatInput" rows="1" class="input chat-input"
-                  placeholder="Message SatScene about your imagery or results…" aria-label="Message the agent"
-                  @keydown.enter.exact.prevent="send(chatInput); chatInput = ''"></textarea>
-                <button v-if="chatBusy" class="chat-stop-button" type="button" @click="stopChat()">Stop</button>
-                <button v-else class="btn btn-primary chat-send-button" type="button"
-                  :disabled="!chatInput.trim() && !chatImageFile" @click="send(chatInput); chatInput = ''">
-                  <svg class="icon icon--sm">
-                    <use href="#i-send" />
-                  </svg>Send
-                </button>
-              </div>
-              <p class="chat-footnote">{{ chatFootnote }}</p>
-            </div>
-          </section>
-
-          <!-- ══════════ AGENT CONTEXT ══════════ -->
-          <section class="view-panel" :class="{ active: view === 'review' }" aria-label="Agent context">
-            <header class="view-head">
-              <div>
-                <p class="kicker">Inspector</p>
-                <h2 class="view-title">Agent context</h2>
-                <p class="view-lede">Exactly what the agent sees when you ask a question about the current analysis.</p>
-              </div>
-              <div class="view-head-actions">
-                <button class="btn btn-sm" type="button" @click="loadAgentContext()">
-                  <svg class="icon icon--sm">
-                    <use href="#i-refresh" />
-                  </svg>Reload
-                </button>
-              </div>
-            </header>
-
-            <div class="panel" v-if="agentContext">
-              <div class="context-grid">
-                <div class="kpi"><span>tiles in context</span><b>{{ agentContext.tiles }}</b></div>
-                <div class="kpi"><span>run</span><b class="kpi-text">{{ agentContext.run }}</b></div>
-                <div class="kpi"><span>labeled</span><b>{{ agentContext.labeled ? 'yes' : 'no' }}</b></div>
-                <div class="kpi"><span>source</span><b class="kpi-text">{{ shortRaster(agentContext.source) }}</b></div>
-              </div>
-              <p class="field-hint" v-if="agentContext.crs">
-                Spatial reference · {{ agentContext.crs }}
-                <span v-if="agentContext.location"> · {{ agentContext.location }}</span>
-                <span v-if="agentContext.tile_size"> · {{ agentContext.tile_size }} px tile / {{ agentContext.stride || agentContext.tile_size }} px stride</span>
-                <span v-if="agentContext.bounds?.length === 4"> · extent x {{ Number(agentContext.bounds[0]).toFixed(5) }}–{{ Number(agentContext.bounds[2]).toFixed(5) }}, y {{ Number(agentContext.bounds[1]).toFixed(5) }}–{{ Number(agentContext.bounds[3]).toFixed(5) }}</span>
+              <p class="aoi-briefing-caveat">
+                Tile-level scene labels—not pixel segmentation. Shares are counts of tile predictions,
+                not land-area percentages. Confidence is a model score, not accuracy.
               </p>
-
-              <div class="table-scroll" v-if="contextRows.length">
-                <table class="data-table">
-                  <thead>
-                    <tr>
-                      <th>item</th>
-                      <th>class</th>
-                      <th>confidence</th>
-                      <th>flag</th>
-                      <th v-if="agentContext.crs">center x, y ({{ agentContext.crs }})</th>
-                      <th v-if="agentContext.labeled">true</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="(row, i) in contextRows.slice(0, 80)" :key="i">
-                      <td class="cell-mono">{{ row.label || '(' + row.col + ',' + row.row + ')' }}</td>
-                      <td>{{ row.predicted_class }}</td>
-                      <td class="num">{{ (row.confidence * 100).toFixed(1) }}%</td>
-                      <td class="text-amber">{{ row.low_confidence ? 'flag' : '' }}</td>
-                      <td v-if="agentContext.crs" class="cell-mono">{{ row.center_x !== undefined ? Number(row.center_x).toFixed(5) + ', ' + Number(row.center_y).toFixed(5) : '—' }}</td>
-                      <td v-if="agentContext.labeled">{{ row.true_class || '—' }}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-              <p class="muted" v-else>No per-tile rows in context for this analysis.</p>
-
-              <div class="context-actions">
-                <button class="btn btn-danger btn-sm" type="button" @click="clearContext()">
-                  <svg class="icon icon--sm">
-                    <use href="#i-trash" />
-                  </svg>Clear agent context (new analysis)
-                </button>
+              <p class="map-hint">
+                Source: {{ aoiBriefing.source }} · {{ aoiBriefing.raster.width }} × {{ aoiBriefing.raster.height }}
+                pixels · {{ aoiBriefing.raster.crs }} · tile {{ aoiBriefing.raster.tile_size }} / stride {{ aoiBriefing.raster.stride }}
+              </p>
+            </section>
+            <div class="map-mode-row">
+              <p class="map-hint">Tile-index map · select a cell to inspect its prediction.</p>
+              <div class="geo-mode-switch compact" role="group" aria-label="Tile map coloring">
+                <button :class="{ active: aoiMapMode === 'class' }" @click="aoiMapMode = 'class'">Class</button>
+                <button :class="{ active: aoiMapMode === 'confidence' }" @click="aoiMapMode = 'confidence'">Confidence</button>
               </div>
             </div>
-            <div class="empty-state" v-else>
-              <svg class="icon">
-                <use href="#i-review" />
-              </svg>
-              <b>No analysis in context yet</b>
-              <p>Run a classification, evaluation, AOI or date comparison and the agent's context will appear here.</p>
+            <svg class="aoi-grid-map" :viewBox="`0 0 ${aoiGrid.width} ${aoiGrid.height}`"
+                 role="img" aria-label="Spatial tile classification grid">
+              <rect v-for="tile in filteredAoiTiles" :key="`${tile.col}-${tile.row}`"
+                    :x="tile.col" :y="tile.row" :width="tile.width" :height="tile.height"
+                    :fill="tileColor(tile)" :opacity="aoiMapMode === 'confidence' ? .92 : Math.max(.4, tile.confidence)"
+                    class="aoi-grid-cell" :class="{ selected: selectedAoiTile && selectedAoiTile.col === tile.col && selectedAoiTile.row === tile.row }"
+                    tabindex="0" role="button" :aria-label="`Inspect ${tile.predicted_class} tile at column ${tile.col}, row ${tile.row}`"
+                    @click="selectAoiTile(tile)" @keydown.enter="selectAoiTile(tile)">
+                <title>{{ tile.predicted_class }} · {{ (tile.confidence * 100).toFixed(1) }}% · {{ tile.crs }} · {{ Number(tile.center_x).toFixed(5) }}, {{ Number(tile.center_y).toFixed(5) }}</title>
+              </rect>
+            </svg>
+            <div v-if="aoiMapMode === 'confidence'" class="confidence-legend">
+              <span>lower confidence</span><i></i><span>higher confidence</span>
             </div>
-          </section>
-        </main>
-      </div>
-
-      <!-- ───────────── command palette ───────────── -->
-      <div v-if="paletteOpen" class="palette-backdrop" @click.self="closePalette()" role="dialog" aria-modal="true"
-        aria-label="Command palette">
-        <div class="palette">
-          <div class="palette-input-row">
-            <svg class="icon">
-              <use href="#i-search" />
-            </svg>
-            <input ref="paletteInput" v-model="paletteQuery" type="text"
-              placeholder="Jump to a workspace, switch classifier, run an action…" aria-label="Command palette search"
-              @keydown.esc="closePalette()" @keydown.enter.prevent="runPaletteAction(filteredPaletteActions[0])">
-            <kbd>esc</kbd>
+            <div v-if="selectedAoiTile" class="tile-inspector">
+              <div class="tile-inspector-heading">
+                <div><p class="geo-kicker">Selected tile</p>
+                  <h4>Column {{ selectedAoiTile.col }} · Row {{ selectedAoiTile.row }}</h4></div>
+                <span class="badge" :style="{ background: colorFor(selectedAoiTile.predicted_class, .16), color: colorFor(selectedAoiTile.predicted_class) }">
+                  {{ selectedAoiTile.predicted_class }}</span>
+              </div>
+              <div class="tile-inspector-metrics">
+                <span>Confidence <b>{{ (selectedAoiTile.confidence * 100).toFixed(1) }}%</b></span>
+                <span>Centre <b>{{ Number(selectedAoiTile.center_x).toFixed(5) }}, {{ Number(selectedAoiTile.center_y).toFixed(5) }}</b></span>
+                <span v-if="selectedAoiTile.before_class">Earlier label <b>{{ selectedAoiTile.before_class }}</b></span>
+                <span v-if="selectedAoiTile.class_changed" class="text-amber-300">Model label differs between dates</span>
+              </div>
+              <div v-if="selectedAoiTile.top_k?.length" class="tile-topk">
+                <span v-for="entry in selectedAoiTile.top_k" :key="entry[0]">{{ entry[0] }} {{ (entry[1] * 100).toFixed(1) }}%</span>
+              </div>
+              <button class="text-accent text-xs hover:underline" :disabled="aoiTileBusy || chatBusy" @click="askAboutTile(selectedAoiTile)">
+                ✦ Ask the agent about this tile</button>
+              <div v-if="aoiSessionId" class="tile-review-controls">
+                <select v-model="aoiCorrectionClass" aria-label="Corrected tile class">
+                  <option v-for="name in aoiSummary.class_names" :key="name" :value="name">{{ name }}</option>
+                </select>
+                <input v-model="aoiCorrectionNote" maxlength="500" placeholder="Optional review note">
+                <div class="flex flex-wrap gap-2">
+                  <button class="secondary-btn" :disabled="aoiReviewBusy" @click="saveAoiCorrection('accept')">Confirm label</button>
+                  <button class="secondary-btn" :disabled="aoiReviewBusy" @click="saveAoiCorrection('correct')">Save correction</button>
+                  <button class="secondary-btn" :disabled="aoiReviewBusy" @click="saveAoiCorrection('reject')">Reject prediction</button>
+                </div>
+              </div>
+              <p class="map-hint" role="status">{{ aoiReviewStatus || (aoiSessionId ? 'Review actions are persisted in the local DuckDB database; they do not automatically retrain a model.' : '') }}</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <span v-for="(count, name) in aoiSummary.per_class" :key="name"
+                    class="badge" :style="{ background: colorFor(name, .16), color: colorFor(name) }">
+                {{ name }} · {{ count }}
+              </span>
+            </div>
+            <img v-if="aoiPreview" :src="aoiPreview" class="mt-2 rounded-xl max-h-96" alt="AOI thematic classification preview">
+            <div class="flex flex-wrap gap-3" v-if="aoiDownloads">
+              <a v-for="(url, name) in aoiDownloads" :key="name" :href="url"
+                 :download="aoiDownloadFilename(name)"
+                 class="text-accent text-sm hover:underline">⬇ {{ aoiDownloadLabel(name) }}</a>
+              <a v-if="aoiSessionId" :href="`/api/sessions/${aoiSessionId}/geojson`"
+                 download="satscene-predictions.geojson" class="text-accent text-sm hover:underline">
+                ⬇ Tile-centre GeoJSON</a>
+            </div>
+            <a v-else-if="aoiSessionId" :href="`/api/sessions/${aoiSessionId}/geojson`"
+               download="satscene-predictions.geojson" class="text-accent text-sm hover:underline">
+              ⬇ Tile-centre GeoJSON</a>
+            <p v-if="aoiProvenance?.attribution" class="map-hint">
+              Source: {{ aoiProvenance.source }} · {{ aoiProvenance.attribution }}
+            </p>
+            <p v-if="aoiProvenance?.synthetic" class="map-hint">
+              Synthetic demo only: use it to test the workflow and exports, not to assess model accuracy.
+            </p>
           </div>
-          <div class="palette-list">
-            <template v-for="group in paletteGroups" :key="group.name">
-              <p class="palette-group">{{ group.name }}</p>
-              <button v-for="action in group.actions" :key="action.id" type="button" class="palette-item"
-                @click="runPaletteAction(action)">
-                <svg class="icon icon--sm">
-                  <use :href="'#i-' + (action.icon || 'spark')" />
-                </svg>
-                <span>{{ action.label }}</span>
-                <span class="palette-item-hint" v-if="action.hint">{{ action.hint }}</span>
-              </button>
-            </template>
-            <p class="palette-empty" v-if="!filteredPaletteActions.length">No matching commands.</p>
-          </div>
-          <div class="palette-foot">
-            <span>↵ run</span>
-            <span>esc close</span>
-            <span>⌘K toggle</span>
+          <div v-else class="geo-empty-state">
+            <span>⌖</span><b>No AOI analyzed yet</b>
+            <p>Run a classification to inspect the spatial tile grid, confidence, and class distribution.</p>
           </div>
         </div>
       </div>
 
-      <!-- ───────────── toasts ───────────── -->
-      <div class="toast-stack" aria-live="polite">
-        <div v-for="toast in toasts" :key="toast.id" class="toast" :class="'toast--' + toast.tone" role="status">
-          <svg class="icon icon--sm" :style="{ color: toastToneColor(toast.tone) }">
-            <use :href="'#i-' + toastIcon(toast.tone)" />
-          </svg>
-          <p>{{ toast.text }}</p>
-          <button class="toast-close" type="button" aria-label="Dismiss notification" @click="dismissToast(toast.id)">
-            <svg class="icon icon--sm">
-              <use href="#i-close" />
-            </svg>
-          </button>
+      <div class="card change-workspace">
+        <div class="geo-results-head">
+          <div>
+            <p class="geo-kicker">Temporal monitoring</p>
+            <h3>Compare two satellite dates</h3>
+            <p class="muted">Upload co-registered GeoTIFFs. The same model and tile grid are used for both dates.</p>
+          </div>
+          <span class="change-agent-badge">✦ Agent-ready</span>
+        </div>
+        <div class="comparison-controls">
+          <label class="date-raster-field">
+            <span>Earlier image</span>
+            <input type="text" v-model="comparisonBeforeLabel" placeholder="Date or label (e.g. 2022)">
+            <input type="file" accept=".tif,.tiff,image/tiff" @change="comparisonBefore = $event.target.files[0] || null; comparisonResult = null">
+            <small>{{ comparisonBefore ? comparisonBefore.name : 'Choose earlier GeoTIFF' }}</small>
+          </label>
+          <label class="date-raster-field">
+            <span>Later image</span>
+            <input type="text" v-model="comparisonAfterLabel" placeholder="Date or label (e.g. 2025)">
+            <input type="file" accept=".tif,.tiff,image/tiff" @change="comparisonAfter = $event.target.files[0] || null; comparisonResult = null">
+            <small>{{ comparisonAfter ? comparisonAfter.name : 'Choose later GeoTIFF' }}</small>
+          </label>
+          <button class="btn-primary" :disabled="comparisonBusy || !comparisonBefore || !comparisonAfter" @click="compareDates()">
+            {{ comparisonBusy ? 'Comparing dates…' : 'Compare dates' }}</button>
+        </div>
+        <p class="geo-status" role="status">{{ comparisonStatus }}</p>
+        <div v-if="comparisonResult" class="comparison-result">
+          <div class="change-summary">
+            <div class="kpi-sm"><span>{{ comparisonResult.before.label }}</span><b>{{ comparisonResult.before.tiles }} tiles</b></div>
+            <div class="change-arrow">→</div>
+            <div class="kpi-sm"><span>{{ comparisonResult.after.label }}</span><b>{{ comparisonResult.after.tiles }} tiles</b></div>
+            <button class="toolbar-chat" @click="askAboutChange()">✦ Ask agent to explain changes</button>
+          </div>
+          <p class="change-caveat">Modelled class-share change, not pixel-wise change detection. Interpret shifts as screening signals; predictions may be wrong.</p>
+          <div class="change-table-wrap">
+            <table class="change-table">
+              <thead><tr><th>Class</th><th>{{ comparisonResult.before.label }}</th><th>{{ comparisonResult.after.label }}</th><th>Share change</th></tr></thead>
+              <tbody>
+                <tr v-for="row in comparisonResult.comparison.rows" :key="row.class">
+                  <td><span class="change-class-dot" :style="{ background: colorFor(row.class) }"></span>{{ row.class }}</td>
+                  <td>{{ (row.share_a * 100).toFixed(1) }}% · {{ row.tiles_a }}</td>
+                  <td>{{ (row.share_b * 100).toFixed(1) }}% · {{ row.tiles_b }}</td>
+                  <td :class="row.change_pp > 0 ? 'change-positive' : row.change_pp < 0 ? 'change-negative' : ''">
+                    {{ row.change_pp > 0 ? '+' : '' }}{{ row.change_pp.toFixed(1) }} pp
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div v-if="comparisonResult.comparison.tile_transitions?.length" class="tile-transition-card">
+            <div><h4>Tile label transitions · {{ comparisonResult.comparison.tile_changes }} changed</h4>
+              <p class="map-hint">Counts compare the model's discrete tile labels at matching grid positions; they are not pixel-level change areas.</p>
+            </div>
+            <div class="tile-transition-list">
+              <div v-for="transition in comparisonResult.comparison.tile_transitions"
+                   :key="transition.before_class + transition.after_class">
+                <span class="badge" :style="{ background: colorFor(transition.before_class, .16), color: colorFor(transition.before_class) }">{{ transition.before_class }}</span>
+                <span class="change-arrow">→</span>
+                <span class="badge" :style="{ background: colorFor(transition.after_class, .16), color: colorFor(transition.after_class) }">{{ transition.after_class }}</span>
+                <b>{{ transition.tiles }} tile{{ transition.tiles === 1 ? '' : 's' }}</b>
+              </div>
+            </div>
+          </div>
+          <p class="map-hint">CRS {{ comparisonResult.grid.crs }} · {{ comparisonResult.grid.width }} × {{ comparisonResult.grid.height }} pixels · {{ comparisonResult.run }}</p>
         </div>
       </div>
+    </section>
 
-      <!-- ───────────── floating agent ───────────── -->
-      <div v-if="fabOpen" class="fab-panel" role="dialog" aria-label="Quick agent chat">
-        <div class="fab-head">
-          <b>
-            <svg class="icon icon--sm text-cyan">
-              <use href="#i-spark" />
-            </svg>
-            SatScene agent <span class="dim" style="font-weight:400">· on-device</span>
-          </b>
-          <button class="icon-btn" style="margin-left:auto;width:28px;height:28px" type="button"
-            aria-label="Close quick chat" @click="fabOpen = false">
-            <svg class="icon icon--sm">
-              <use href="#i-close" />
-            </svg>
-          </button>
+    <!-- ═══ DETECT ═══ -->
+    <section v-show="view === 'detect'" class="space-y-5 animate-fade-in">
+      <h2 class="text-xl font-bold">Object counts and segmentation</h2>
+      <p class="text-sm text-slate-400">The available YOLO model counts detected regions across this project's 14 scene classes.
+        These labels are not individual cars or buildings. Bounding boxes are shown for this detection model; pixel masks appear only when a segmentation model supplies them.</p>
+      <div class="card">
+        <div class="flex gap-3 items-center mb-3">
+          <select v-model="detectKind" class="input w-auto">
+            <option value="scene">Scene classes (project fine-tuned)</option>
+            <option value="segment" :disabled="!detector.segment_available">
+              Instance segmentation{{ detector.segment_available ? '' : ' (weights not installed)' }}
+            </option>
+          </select>
+          <label class="text-xs text-slate-400">confidence
+            <input v-model.number="detectConf" type="number" step="0.05" min="0.05" max="0.95" class="input w-20"></label>
         </div>
-        <div ref="fabLog" class="fab-log">
-          <p v-if="!fabMessages.length" class="chat-placeholder">
-            Attach an image and ask what I see, or ask about the current analysis.
+        <div class="dropzone card !mb-0" :class="{ 'drop-active': dragDetect }"
+             @click="$refs.fileDetect.click()"
+             @dragover.prevent="dragDetect = true" @dragleave="dragDetect = false"
+             @drop.prevent="dragDetect = false; onDropDetect($event.dataTransfer.files)">
+          <h3>Drop a satellite image</h3><p class="muted">counts and annotated detections appear below</p>
+          <input ref="fileDetect" type="file" accept=".jpg,.jpeg,.png,.tif" class="hidden"
+                 @change="onDropDetect($event.target.files)">
+        </div>
+        <p class="muted mt-2">{{ detectStatus }}</p>
+        <div v-if="detectResult" class="mt-3">
+          <div class="detection-summary">
+            <div class="kpi-sm"><span>Detected regions</span><b>{{ detectResult.count }}</b></div>
+            <div class="kpi-sm"><span>Model</span><b>{{ detectResult.model }}</b></div>
+            <div class="kpi-sm"><span>Inference</span><b>{{ detectResult.elapsed_s }}s</b></div>
+          </div>
+          <div v-if="detectResult.class_counts && Object.keys(detectResult.class_counts).length"
+               class="detection-counts" aria-label="Detected region counts by class">
+            <span v-for="entry in detectionClassCounts" :key="entry.name" class="detection-count">
+              <span class="change-class-dot" :style="{ background: colorFor(entry.name) }"></span>
+              {{ entry.name }} <b>{{ entry.count }}</b>
+            </span>
+          </div>
+          <p v-else class="map-hint">No regions matched the selected confidence threshold.</p>
+          <div v-if="detectResult.image_url" class="detection-preview">
+            <img ref="detectImage" :src="detectResult.image_url" alt="Uploaded satellite image with detection overlay"
+                 @load="renderDetectionOverlay()">
+            <canvas id="detect-canvas" ref="detectCanvas" aria-label="Detection boxes or instance masks overlay"></canvas>
+          </div>
+          <p v-if="detectResult.segmentation_available" class="map-hint">
+            Instance masks were returned by the selected segmentation model.
           </p>
-          <div v-for="(m, i) in fabMessages" :key="i" class="bubble" :class="m.role">
+          <p v-else-if="detectResult.segmentation_supported" class="map-hint">
+            This segmentation model returned no instance masks for the current image.
+          </p>
+          <p v-else class="change-caveat">
+            This checkpoint is detection-only: the overlay shows bounding boxes, not object masks.
+            True instance segmentation needs a segmentation checkpoint; pixel-wise semantic segmentation
+            needs a model trained with pixel labels. Qwen can describe the image, but does not produce verified masks.
+          </p>
+          <div class="flex flex-wrap gap-1.5 my-2">
+            <span v-for="d in detectResult.detections" :key="d.class + d.box.x"
+                  class="badge" style="background:rgba(88,190,245,.15);color:#58bef5">
+              {{ d.class }} · {{ (d.confidence * 100).toFixed(0) }}%</span>
+          </div>
+          <button class="text-accent text-sm hover:underline"
+                  @click="askAboutDetection()">
+            ✦ Ask Qwen to describe this image and review the detections</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══ CHAT ═══ -->
+    <section v-show="view === 'chat'" class="animate-fade-in max-w-5xl">
+      <div class="chat-heading">
+        <div>
+          <p class="text-[10px] tracking-[0.18em] text-sky-300 font-bold uppercase">Satellite scene intelligence</p>
+          <h2 class="text-xl font-bold mb-1">Satellite Imagery Analyst</h2>
+          <p class="text-sm text-slate-400">Ask natural-language questions about visible features, scene predictions, YOLO regions and AOI results.</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="agent-state" :class="{ 'is-ready': agent.loaded }">
+            <span class="agent-state-dot"></span>
+            {{ agent.loaded ? 'Qwen ready' : 'Loading Qwen' }}
+          </span>
+          <span v-if="agent.context?.change_available" class="change-agent-badge">date context ready</span>
+          <button class="chat-clear" :disabled="!messages.length || chatBusy" @click="clearChat()">New chat</button>
+        </div>
+      </div>
+      <div class="chat-shell" :class="{ 'chat-dragging': chatDragging }"
+           @dragover.prevent="chatDragging = true"
+           @dragleave.prevent="chatDragging = false"
+           @drop.prevent="chatDragging = false; onChatDrop($event.dataTransfer.files)">
+        <div id="chat-log" class="chat-transcript" aria-live="polite" aria-label="Conversation">
+          <p v-if="!messages.length" class="text-slate-500 text-sm">
+            Attach a satellite image or select a classified result. Ask what is visible, why a scene was predicted, or whether the model evidence matches the image.</p>
+          <div v-for="(m, i) in visibleMessages" :key="i" class="bubble" :class="m.role">
+            <span class="message-author">{{ m.role === 'user' ? 'You' : 'SatScene analyst' }}</span>
             <img v-if="m.image" :src="m.image" class="chat-image" :alt="m.imageLabel || 'Image attached to chat'">
             <span v-if="m.imageLabel" class="image-filename">{{ m.imageLabel }}</span>
-            <div v-if="m.text" class="whitespace-pre-wrap">{{ m.text }}<span v-if="m.streaming"
-                class="stream-caret"></span></div>
-            <div v-if="m.pending && !m.text" class="thinking-state" role="status">
+            <div v-if="m.text" class="whitespace-pre-wrap">{{ m.text }}<span v-if="m.streaming" class="stream-caret" aria-label="Generating"></span></div>
+            <div v-if="m.pending && !m.text" class="thinking-state" role="status" aria-label="Generating response">
               <span class="thinking-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span>{{ m.status || 'Thinking…' }}</span>
             </div>
+            <div v-if="m.trace?.length" class="tools">🔧 {{ m.trace.map(t => t.tool + (t.prefetched ? ' (prefetched)' : '')).join(', ') }}</div>
+            <span v-if="m.elapsed !== null && m.elapsed !== undefined" class="message-meta">Generated in {{ m.elapsed }}s</span>
           </div>
         </div>
         <div class="chat-suggestions">
-          <button class="chip" type="button" @click="sendFab('Give me a deep analysis of the current session')">Deep
-            analysis</button>
-          <button class="chip" type="button" @click="sendFab('Which tiles should I verify and why?')">Verify
-            tiles</button>
-          <button class="chip" type="button" @click="sendFab('How was this model trained?')">Model recipe</button>
+          <span class="suggestion-label">Try asking</span>
+          <button v-for="chip in chatChips" :key="chip.q" class="chip" :disabled="chatBusy" @click="send(chip.q)">{{ chip.label }}</button>
         </div>
         <div v-if="activeChatImage" class="chat-attachment-preview">
           <img v-if="activeChatImage.url" :src="activeChatImage.url" :alt="activeChatImage.label">
           <div class="attachment-details">
-            <b>{{ activeChatImage.label }}</b><span>Sent with each follow-up</span>
+            <b>{{ activeChatImage.label }}</b>
+            <span>Active image · sent with each follow-up</span>
           </div>
-          <button class="attachment-remove" type="button" title="Stop using this image" :disabled="chatBusy"
-            @click="clearActiveChatImage()">✕</button>
+          <button class="attachment-remove" title="Stop using this image" aria-label="Stop using this image"
+                  :disabled="chatBusy" @click="clearActiveChatImage()">✕</button>
         </div>
-        <div v-if="fabFile" class="chat-attachment-preview">
-          <img v-if="fabPreviewUrl" :src="fabPreviewUrl" :alt="fabFile.name">
+        <div v-if="chatImageFile" class="chat-attachment-preview">
+          <img v-if="chatImagePreview" :src="chatImagePreview" :alt="chatImageFile.name">
           <div class="attachment-details">
-            <b>{{ fabFile.name }}</b><span>{{ formatFileSize(fabFile.size) }}</span>
+            <b>{{ chatImageFile.name }}</b>
+            <span>{{ formatFileSize(chatImageFile.size) }} · ready to send to Qwen</span>
           </div>
-          <button class="attachment-remove" type="button" title="Remove image" @click="removeFabImage()">✕</button>
+          <button class="attachment-remove" title="Remove image" @click="removeChatImage()">✕</button>
         </div>
-        <div class="fab-input-row">
-          <input type="file" ref="fabFileInput" accept=".jpg,.jpeg,.png,.webp,.tif,.tiff" class="hidden"
-            @change="setFabImage($event.target.files[0]); $event.target.value = ''">
-          <button class="attach-image-button" type="button" title="Attach an image" aria-label="Attach an image"
-            :disabled="chatBusy" @click="$refs.fabFileInput.click()">
-            <svg class="icon icon--sm">
-              <use href="#i-paperclip" />
-            </svg>
+        <div class="chat-composer">
+          <input type="file" ref="chatFile" accept=".jpg,.jpeg,.png,.webp,.tif,.tiff" class="hidden"
+                 @change="setChatImage($event.target.files[0]); $event.target.value = ''">
+          <button class="attach-image-button" title="Attach an image" :disabled="chatBusy"
+                  @click="$refs.chatFile.click()">＋</button>
+          <textarea v-model="chatInput" rows="1" class="input chat-input"
+                    placeholder="Message SatScene about your imagery or results…"
+                    @keydown.enter.exact.prevent="send(chatInput); chatInput = ''"></textarea>
+          <button v-if="chatBusy" class="chat-stop-button" @click="stopChat()">Stop</button>
+          <button v-else class="btn-primary chat-send-button" :disabled="!chatInput.trim() && !chatImageFile"
+                  @click="send(chatInput); chatInput = ''">
+            Send
           </button>
-          <input v-model="fabInput" class="input" placeholder="Ask the agent…" aria-label="Ask the agent"
-            @keydown.enter="sendFab(fabInput); fabInput = ''">
-          <button v-if="chatBusy" class="chat-stop-button" type="button" @click="stopChat()">Stop</button>
-          <button v-else class="btn btn-primary" type="button" :disabled="!fabInput.trim() && !fabFile"
-            @click="sendFab(fabInput); fabInput = ''">Send</button>
+        </div>
+        <p class="chat-footnote">{{ chatStatus || 'Local inference · follow-up visual observations can be inconsistent; verify them independently' }}</p>
+      </div>
+    </section>
+
+    <!-- ═══ REVIEW (agent context inspector) ═══ -->
+    <section v-show="view === 'review'" class="space-y-5 animate-fade-in max-w-3xl">
+      <h2 class="text-xl font-bold">Agent context</h2>
+      <p class="text-sm text-slate-400">Exactly what the agent sees when you ask a question.</p>
+      <div class="card" v-if="agentContext">
+        <div class="grid grid-cols-3 gap-3 mb-3">
+          <div class="kpi-sm"><span>Tiles in context</span><b>{{ agentContext.tiles }}</b></div>
+          <div class="kpi-sm"><span>Run</span><b style="font-size:14px">{{ agentContext.run }}</b></div>
+          <div class="kpi-sm"><span>Labeled</span><b>{{ agentContext.labeled ? 'yes' : 'no' }}</b></div>
+        </div>
+        <table class="w-full text-sm"><thead><tr class="text-slate-500 text-xs uppercase">
+          <th class="text-left py-1.5">item</th><th class="text-left">class</th>
+          <th class="text-left">confidence</th><th class="text-left">flag</th>
+          <th class="text-left" v-if="agentContext.labeled">true</th></tr></thead>
+        <tbody><tr v-for="(row, i) in contextRows.slice(0, 60)" :key="i" class="border-t border-white/5">
+          <td class="py-1">{{ row.label || '(' + row.col + ',' + row.row + ')' }}</td>
+          <td>{{ row.predicted_class }}</td>
+          <td>{{ (row.confidence * 100).toFixed(1) }}%</td>
+          <td>{{ row.low_confidence ? '⚑' : '' }}</td>
+          <td v-if="agentContext.labeled">{{ row.true_class || '—' }}</td></tr>
+        </tbody></table>
+      </div>
+      <div v-else class="card"><p class="text-slate-500 text-sm">No analysis in context yet.</p></div>
+      <button class="btn-danger" @click="clearContext()">Clear agent context (new analysis)</button>
+    </section>
+  </main>
+
+  <!-- ─── floating agent ─── -->
+  <transition name="fab-pop">
+    <div v-if="fabOpen" class="fixed bottom-24 right-6 w-[430px] max-h-[620px] z-50
+         flex flex-col gap-2.5 p-4 rounded-3xl bg-[#0a101a]/95 border border-slate-700/60
+         shadow-2xl shadow-black/60">
+      <div class="flex items-center gap-2">
+        <b class="flex-1">✦ SatScene agent <span class="text-xs text-slate-400 font-normal">multimodal · on-device</span></b>
+        <button class="text-slate-500 hover:text-slate-200" @click="fabOpen = false">✕</button>
+      </div>
+      <div ref="fabLog" class="max-h-72 overflow-y-auto flex flex-col gap-2 pr-1">
+        <p v-if="!fabMessages.length" class="text-slate-500 text-sm">
+          Attach an image and ask what I see, or ask about the current analysis.</p>
+        <div v-for="(m, i) in fabMessages" :key="i" class="bubble" :class="m.role">
+          <img v-if="m.image" :src="m.image" class="chat-image" :alt="m.imageLabel || 'Image attached to chat'">
+          <span v-if="m.imageLabel" class="image-filename">{{ m.imageLabel }}</span>
+          <div v-if="m.text" class="whitespace-pre-wrap">{{ m.text }}<span v-if="m.streaming" class="stream-caret" aria-label="Generating"></span></div>
+          <div v-if="m.pending && !m.text" class="thinking-state" role="status" aria-label="Generating response">
+            <span class="thinking-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          </div>
         </div>
       </div>
-      <button class="fab-button" type="button" aria-label="Toggle quick agent chat" :aria-expanded="fabOpen"
-        @click="fabOpen = !fabOpen">
-        <svg class="icon icon--lg">
-          <use href="#i-spark" />
-        </svg>
-      </button>
-
+      <div class="flex flex-wrap gap-1.5">
+        <button class="chip" @click="sendFab('Give me a deep analysis of the current session')">🔍 Deep analysis</button>
+        <button class="chip" @click="sendFab('Which tiles should I verify and why?')">Verify tiles</button>
+        <button class="chip" @click="sendFab('How was this model trained?')">Model recipe</button>
+      </div>
+      <div v-if="activeChatImage" class="chat-attachment-preview compact">
+        <img v-if="activeChatImage.url" :src="activeChatImage.url" :alt="activeChatImage.label">
+        <div class="attachment-details"><b>{{ activeChatImage.label }}</b><span>Sent with each follow-up</span></div>
+        <button class="attachment-remove" title="Stop using this image" aria-label="Stop using this image"
+                :disabled="chatBusy" @click="clearActiveChatImage()">✕</button>
+      </div>
+      <div v-if="fabFile" class="chat-attachment-preview compact">
+        <img v-if="fabPreviewUrl" :src="fabPreviewUrl" :alt="fabFile.name">
+        <div class="attachment-details"><b>{{ fabFile.name }}</b><span>{{ formatFileSize(fabFile.size) }}</span></div>
+        <button class="attachment-remove" title="Remove image" @click="removeFabImage()">✕</button>
+      </div>
+      <div class="flex items-center gap-2 text-sm">
+        📎 <input type="file" ref="fabFileInput" accept=".jpg,.jpeg,.png,.webp,.tif,.tiff" class="hidden"
+                  @change="setFabImage($event.target.files[0]); $event.target.value = ''">
+        <button class="text-accent hover:underline" :disabled="chatBusy" @click="$refs.fabFileInput.click()">
+          {{ fabFile ? 'attached: ' + fabFile.name : 'attach image' }}</button>
+        <button v-if="fabFile" class="text-slate-500 hover:underline" @click="removeFabImage()">✕</button>
+      </div>
+      <div class="flex gap-2">
+        <input v-model="fabInput" class="input flex-1" placeholder="Ask the agent…"
+               @keydown.enter="sendFab(fabInput); fabInput = ''">
+        <button v-if="chatBusy" class="chat-stop-button" @click="stopChat()">Stop</button>
+        <button v-else class="btn-primary" @click="sendFab(fabInput); fabInput = ''">Send</button>
+      </div>
     </div>
-  </div>
-
-  <script src="/static/vendor/vue.global.prod.js"></script>
-  <script src="/static/vendor/chart.umd.min.js"></script>
-  <script src="/static/app.js?v=1.0.8"></script>
+  </transition>
+  <button @click="fabOpen = !fabOpen"
+          class="fixed bottom-6 right-6 w-14 h-14 rounded-full text-xl text-white z-40
+                 bg-gradient-to-br from-sky-500 via-accent to-mint shadow-xl shadow-sky-500/40
+                 hover:scale-110 transition-transform">✦</button>
+</div>
+</div>
+<script src="/static/app.js?v=0.9.19"></script>
 </body>
-
 </html>
