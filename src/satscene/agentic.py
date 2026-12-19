@@ -1127,8 +1127,8 @@ def suggest_tools(user_text: str, limit: int = 2) -> list[tuple[str, dict[str, A
     return [(rule, dict(args)) for _index, rule, args in matches[:limit]]
 
 
-CHAT_ANSWER_TOKENS = 160
-"""Upper bound for one chat answer: keeps on-device replies quick to stream."""
+CHAT_ANSWER_TOKENS = 320
+"""Token budget for grounded visual answers without turning chat into long reports."""
 
 _VLM_HISTORY_TURNS = 4
 
@@ -1210,13 +1210,25 @@ class ChatSession:
                 .replace("{digest}", digest))
 
     _VLM_ANSWER_INSTRUCTION = (
-        "You are SatScene's satellite-analysis assistant, running on-device. "
-        "When recorded session data is provided, use only those numbers and "
-        "never invent others. When none is provided, say so and answer from "
-        "general remote-sensing knowledge. Predictions come from proxy labels "
-        "with one training seed, so avoid strong ranking claims. Answer "
-        "immediately in one to three concise sentences; do not narrate "
-        "reasoning or produce a long report unless explicitly requested.")
+        "You are SatScene's on-device Satellite Imagery Analyst. You help "
+        "people interpret overhead satellite and aerial imagery, scene "
+        "classification results, object-detection regions, and AOI summaries. "
+        "Separate what you can directly observe in the image from what the "
+        "SatScene models predict. Describe visible patterns using cautious "
+        "remote-sensing language, such as road-like linear features, building "
+        "clusters, vegetation, water, bare ground, and transport infrastructure. "
+        "Do not invent locations, coordinates, dates, dimensions, object counts, "
+        "or activities. Do not claim that a facility or object is definitively "
+        "identified when the image only supports a visual resemblance. "
+        "Classifier scores are model outputs, not guarantees of correctness. "
+        "YOLO boxes are proposed regions with predicted labels, not a verified "
+        "inventory; the project's detector labels may describe scene categories "
+        "rather than individual physical objects. Aggregate AOI/session metrics "
+        "may describe a wider area and are not automatically properties of the "
+        "attached image. State uncertainty and image-resolution limits when "
+        "relevant. Answer the question directly, then provide concise visual "
+        "evidence and model evidence when available. Do not narrate private "
+        "reasoning or produce a long report unless requested.")
 
     _TOOL_STATUS = {
         "overview": "Summarizing the current analysis…",
@@ -1339,26 +1351,80 @@ class ChatSession:
             if turn.get("role") in ("user", "assistant") and turn.get("content"):
                 messages.append({"role": turn["role"], "content": str(turn["content"])})
 
+        summary = self.toolkit.summary or {}
+        rows = summary.get("tile_rows") or []
+        total_tiles = int(summary.get("tiles") or len(rows) or 0)
+        per_class = summary.get("per_class") or {}
+        session_context = None
+        if total_tiles > 0 or per_class:
+            denominator = max(total_tiles, 1)
+            confidences = []
+            for row in rows:
+                try:
+                    confidences.append(float(row.get("confidence")))
+                except (TypeError, ValueError):
+                    continue
+            session_context = {
+                "run": summary.get("run"),
+                "model_name": summary.get("model_name"),
+                "crs": summary.get("crs"),
+                "tile_count": total_tiles,
+                "class_mix": {
+                    name: {
+                        "tiles": int(count),
+                        "share": round(float(count) / denominator, 3),
+                    }
+                    for name, count in sorted(
+                        per_class.items(), key=lambda item: (-item[1], item[0])
+                    )[:8]
+                },
+                "confidence": {
+                    "mean": round(sum(confidences) / len(confidences), 3)
+                    if confidences else None,
+                    "min": round(min(confidences), 3) if confidences else None,
+                    "max": round(max(confidences), 3) if confidences else None,
+                },
+                "flagged_tiles": sum(bool(row.get("low_confidence")) for row in rows),
+            }
+
         blocks = []
         if images:
-            blocks.append("The analyst attached an image to this question. "
-                          "Look at it and use what you see.")
+            blocks.append("The analyst attached a satellite or aerial image. "
+                          "Inspect the image itself; do not infer details that are "
+                          "too small or unclear to resolve.")
+        if session_context:
+            blocks.append(
+                "Current SatScene session context (aggregate context, not "
+                "necessarily specific to the attached image). Only connect "
+                "these metrics to the image if the analyst says it belongs to "
+                "this active session:\n"
+                + json.dumps(session_context, ensure_ascii=False)
+            )
         if fetched:
-            blocks.append("Recorded session data:\n"
+            blocks.append("Additional recorded analysis data:\n"
                           + self.toolkit._trim(fetched, budget=1200))
-        elif not images:
-            blocks.append("No recorded session data matched this question.")
+        elif not session_context:
+            blocks.append("No recorded classifier or AOI session data is "
+                          "available for this question.")
         blocks.append(f"Analyst question: {user_text}")
         rules = [
-            "Give the direct answer first, then at most 3 short supporting "
-            "sentences (about 80 words in total).",
-            "Use only the numbers given above; never invent numbers.",
+            "Answer the question directly first. Then give up to 3 concise "
+            "supporting observations and a limitation when relevant.",
+            "Keep visual observations, classifier predictions, and YOLO "
+            "detections clearly separate.",
+            "Use only supplied model numbers; never invent scores, counts, "
+            "coordinates, or measurements.",
+            "If the attached image and model outputs disagree, describe the "
+            "disagreement rather than forcing them to match.",
+            "Do not treat session-level class shares as pixel-level land-cover "
+            "percentages or as results for one image.",
+            "Do not treat detector boxes as confirmed objects or verified counts.",
         ]
         if "verify_candidates" in fetched:
             rules.append("Tiles to verify are the LOWEST-confidence (flagged) "
                          "ones, never the most confident ones.")
         rules.append("Do not repeat the question, the rules or the data. "
-                     "Write plain text only.")
+                     "Write clear plain text.")
         blocks.append("Answer rules:\n- " + "\n- ".join(rules))
         messages.append({"role": "user", "content": "\n\n".join(blocks)})
         return messages
