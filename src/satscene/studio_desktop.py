@@ -169,7 +169,8 @@ def launch_studio_window(
         window.events.closed += on_window_closed
         print("SatScene Studio is running in its native macOS window.")
         print(f"Private local service: {url}")
-        webview_api.start(debug=bool(debug), gui="cocoa")
+        # On macOS pywebview selects its native Cocoa/WebKit backend automatically.
+        webview_api.start(debug=bool(debug))
     finally:
         stop_studio_server(server, thread)
         try:
