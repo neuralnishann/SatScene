@@ -162,14 +162,14 @@ def launch_studio_window(
             confirm_close=True,
         )
 
-        def on_window_closed() -> None:
+        def on_window_closed(*_args) -> None:
             if server is not None:
                 server.should_exit = True
 
         window.events.closed += on_window_closed
         print("SatScene Studio is running in its native macOS window.")
         print(f"Private local service: {url}")
-        webview_api.start(debug=bool(debug))
+        webview_api.start(debug=bool(debug), gui="cocoa")
     finally:
         stop_studio_server(server, thread)
         try:
