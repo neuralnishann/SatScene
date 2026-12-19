@@ -1,0 +1,721 @@
+% SatScene HW2 supervisor progress presentation
+% Build from this directory with:
+%   latexmk -pdf -interaction=nonstopmode presentation.tex
+
+\documentclass[aspectratio=169,10pt]{beamer}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{ragged2e}
+\usepackage{multicol}
+\usepackage{tikz}
+\usepackage{url}
+\usepackage{amsmath}
+\usepackage{appendixnumberbeamer}
+\usetikzlibrary{arrows.meta,positioning,fit,calc,shapes.geometric}
+
+\graphicspath{{../runs/figures/}{../runs/comparison/dataset_audit/}{../iodata/sample_output/}}
+
+\definecolor{SatNavy}{HTML}{102A43}
+\definecolor{SatBlue}{HTML}{1D4E89}
+\definecolor{SatTeal}{HTML}{00A6A6}
+\definecolor{SatSky}{HTML}{5BC0EB}
+\definecolor{SatAmber}{HTML}{F4A259}
+\definecolor{SatGreen}{HTML}{3C9D78}
+\definecolor{SatRed}{HTML}{C65D73}
+\definecolor{SatInk}{HTML}{243B53}
+\definecolor{SatMuted}{HTML}{627D98}
+\definecolor{SatPale}{HTML}{F3F7FB}
+\definecolor{SatLine}{HTML}{D9E2EC}
+
+\usetheme{default}
+\setbeamercolor{normal text}{fg=SatInk,bg=white}
+\setbeamercolor{structure}{fg=SatBlue}
+\setbeamercolor{frametitle}{fg=white,bg=SatNavy}
+\setbeamercolor{title}{fg=white}
+\setbeamercolor{subtitle}{fg=SatSky}
+\setbeamercolor{block title}{fg=white,bg=SatBlue}
+\setbeamercolor{block body}{fg=SatInk,bg=SatPale}
+\setbeamercolor{block title alerted}{fg=white,bg=SatAmber}
+\setbeamercolor{block body alerted}{fg=SatInk,bg=SatPale}
+\setbeamercolor{itemize item}{fg=SatTeal}
+\setbeamercolor{itemize subitem}{fg=SatSky}
+\setbeamerfont{frametitle}{size=\large,series=\bfseries}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{itemize item}{\raise0.15ex\hbox{\tikz\fill[SatTeal] (0,0) circle (0.45ex);}}
+\setbeamertemplate{itemize subitem}{\raise0.15ex\hbox{\tikz\fill[SatSky] (0,0) circle (0.3ex);}}
+\setbeamertemplate{footline}{%
+  \leavevmode%
+  \hbox{%
+    \begin{beamercolorbox}[wd=.76\paperwidth,ht=2.7ex,dp=1.1ex,leftskip=1em]{author in head/foot}%
+      \color{SatMuted}\scriptsize SatScene \hspace{0.6em} $\cdot$ \hspace{0.6em} HW2 progress presentation
+    \end{beamercolorbox}%
+    \begin{beamercolorbox}[wd=.24\paperwidth,ht=2.7ex,dp=1.1ex,rightskip=1em plus1fil]{date in head/foot}%
+      \color{SatMuted}\scriptsize \insertframenumber/\inserttotalframenumber
+    \end{beamercolorbox}%
+  }%
+}
+\setbeamertemplate{frametitle}{%
+  \nointerlineskip%
+  \begin{beamercolorbox}[wd=\paperwidth,ht=3.4ex,dp=1.3ex,leftskip=0.8em]{frametitle}%
+    \insertframetitle
+  \end{beamercolorbox}%
+}
+
+\newcommand{\smallnote}[1]{{\color{SatMuted}\scriptsize #1}}
+\newcommand{\tagline}[1]{{\color{SatTeal}\bfseries\small #1}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\metric}[2]{\begin{beamercolorbox}[rounded=true,sep=0.4em,wd=\linewidth]{block body}\centering{\color{SatMuted}\scriptsize #1}\\[0.2em]{\color{SatNavy}\Large\bfseries #2}\end{beamercolorbox}}
+\newcommand{\source}[1]{\par\vspace{0.12em}{\color{SatMuted}\tiny\raggedleft Source: #1\par}}
+
+\title{SatScene}
+\subtitle{From a 14-class image classifier to a geospatial decision-support platform}
+\author{S M Gazzali Arafat Nishan}
+\institute{Faculty of Computer Science, HSE University\\Course: Geospatial Data Science\\Submitted to: Prof. Ramon Antonio Rodriges Zalipynis}
+\date{HW2 Progress Presentation $\mid$ December 2026}
+
+\begin{document}
+
+\begin{frame}[plain]
+  \begin{tikzpicture}[remember picture,overlay]
+    \fill[SatNavy] (current page.south west) rectangle (current page.north east);
+    \fill[SatBlue] ([xshift=0cm]current page.south east) -- ([xshift=-1.9cm]current page.south east) -- ([xshift=-0.2cm]current page.north east) -- (current page.north east) -- cycle;
+    \draw[SatTeal,line width=2.4pt] ([xshift=0.8cm,yshift=-1.35cm]current page.north west) -- ([xshift=4.8cm,yshift=-1.35cm]current page.north west);
+    \node[anchor=north east,text=SatSky,font=\scriptsize\bfseries] at ([xshift=-0.7cm,yshift=-0.6cm]current page.north east) {HSE UNIVERSITY};
+    \node[anchor=south west,text=white,font=\scriptsize] at ([xshift=0.8cm,yshift=0.5cm]current page.south west) {Geospatial Data Science};
+    \node[anchor=south east,text=white,font=\scriptsize] at ([xshift=-0.7cm,yshift=0.5cm]current page.south east) {December 2026};
+  \end{tikzpicture}
+  \vspace{1.4cm}
+  {\color{SatSky}\large\bfseries HW2 DEVELOPMENT UPDATE}\\[0.45cm]
+  {\color{white}\fontsize{27}{32}\selectfont\bfseries SatScene}\\[0.25cm]
+  {\color{white}\LARGE From scene classification to satellite imagery intelligence}\\[0.55cm]
+  {\color{white!82}\normalsize A repository-level progress review: HW1 baseline, HW2 engineering, current results, limitations, and next steps}\\[1.0cm]
+  {\color{white}\bfseries S M Gazzali Arafat Nishan}\\
+  {\color{white!75}\small Faculty of Computer Science, HSE University}\\
+  {\color{white!75}\small Supervisor: Prof. Ramon Antonio Rodriges Zalipynis}
+\end{frame}
+
+\begin{frame}{Executive summary: what changed from HW1 to HW2?}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.48\textwidth}
+      \begin{beamercolorbox}[rounded=true,sep=0.9em,wd=\linewidth]{block body}
+        \tagline{HW1 $\mid$ RESEARCH BASELINE}
+        \vspace{0.35em}
+        {\color{SatNavy}\Large\bfseries Classify one image}
+        \begin{itemize}\small
+          \item 14-class overhead RGB scene classification.
+          \item Compared ConvNeXtV2-Tiny, SwinV2-Tiny, and DINOv2 ViT-S/14.
+          \item Reported ranked classes, confidence, and a review flag.
+          \item Local Gradio and native macOS demonstrations.
+        \end{itemize}
+      \end{beamercolorbox}
+    \column{0.04\textwidth}
+    \column{0.48\textwidth}
+      \begin{beamercolorbox}[rounded=true,sep=0.9em,wd=\linewidth]{block body}
+        \tagline{HW2 $\mid$ SYSTEM EXPANSION}
+        \vspace{0.35em}
+        {\color{SatNavy}\Large\bfseries Analyze an area and explain evidence}
+        \begin{itemize}\small
+          \item Shared inference engine, registry, calibration, and abstention cues.
+          \item YOLO detection and georeferenced AOI workflows.
+          \item Streamlit Workbench and FastAPI Studio.
+          \item Persistent review data, explainability, and local Qwen visual chat.
+        \end{itemize}
+      \end{beamercolorbox}
+  \end{columns}
+  \vspace{0.45cm}
+  \begin{center}
+    \tikz[baseline=-0.5ex]{\node[rounded corners=3pt,fill=SatNavy,text=white,inner xsep=1em,inner ysep=0.55em,font=\bfseries\small]{HW1: model benchmark};}
+    \hspace{0.4em}{\color{SatTeal}\Large$\longrightarrow$}\hspace{0.4em}
+    \tikz[baseline=-0.5ex]{\node[rounded corners=3pt,fill=SatTeal,text=white,inner xsep=1em,inner ysep=0.55em,font=\bfseries\small]{HW2: integrated analyst platform};}
+  \end{center}
+  \source{HW1 presentation; current repository architecture and implementation}
+\end{frame}
+
+\begin{frame}{HW1 recap: problem definition and dataset}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.58\textwidth}
+      \tagline{PROBLEM}
+      \vspace{0.25em}
+      \Large\bfseries Given an overhead RGB image, predict one of 14 land-use scene categories.\\[0.5em]
+      \normalsize
+      Scene classification was scoped as a fast triage step for mapping and monitoring workflows.
+      \vspace{0.35em}
+      \begin{itemize}\small
+        \item Source: Roboflow YOLOv8 export of the Remote Sensing Satellite Images dataset.
+        \item Labels were derived from object annotations, not human-verified scene labels.
+        \item Input JPEGs contain no coordinates, CRS, geotransform, or multispectral bands.
+      \end{itemize}
+    \column{0.38\textwidth}
+      \metric{TOTAL IMAGES}{1,000}
+      \vspace{0.22em}
+      \begin{columns}[T,onlytextwidth]
+        \column{0.32\textwidth}\metric{TRAIN}{700}
+        \column{0.32\textwidth}\metric{VALID}{200}
+        \column{0.32\textwidth}\metric{TEST}{100}
+      \end{columns}
+      \vspace{0.25em}
+      \metric{CLASSES}{14}
+      \vspace{0.2em}
+      \begin{beamercolorbox}[rounded=true,sep=0.55em,wd=\linewidth]{block body alerted}
+        \centering\small\bfseries Class imbalance: approximately 6.9:1 in the training split\\
+        \smallnote{City: 118 images; River: 17 images}
+      \end{beamercolorbox}
+  \end{columns}
+  \vspace{0.12em}
+  \smallnote{Classes: Agriculture, Airport, Beach, City, Desert, Forest, Grassland, Highway, Lake, Mountain, Parking, Port, Railway, River.}
+  \source{HW1 PDF, pages 2--5; \code{runs/comparison/dataset_audit/summary.json}}
+\end{frame}
+
+\begin{frame}{HW1 recap: experimental method and initial results}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.43\textwidth}
+      \tagline{INITIAL EXPERIMENT}
+      \begin{itemize}\small
+        \item Three pretrained backbones: ConvNeXtV2-Tiny, SwinV2-Tiny, DINOv2 ViT-S/14.
+        \item Shared fine-tuning recipe in the HW1 presentation.
+        \item Seed 42, batch size 16, up to 10 epochs.
+        \item AdamW, cross-entropy, cosine schedule, flips and 90-degree rotations.
+        \item Best checkpoint selected by validation macro-F1.
+      \end{itemize}
+      \vspace{0.2em}
+      \begin{beamercolorbox}[rounded=true,sep=0.6em,wd=\linewidth]{block body}
+        \small The original workflow returned a top-3 prediction report and flagged predictions below a fixed confidence threshold.
+      \end{beamercolorbox}
+    \column{0.54\textwidth}
+      \centering
+      \textbf{HW1 test results as presented in the submitted deck}
+      \vspace{0.2em}
+      \scriptsize
+      \begin{tabular}{lrrr}
+        \toprule
+        \textbf{Model} & \textbf{Accuracy} & \textbf{Macro-F1} & \textbf{Top-3}\\
+        \midrule
+        ConvNeXtV2-Tiny & \textbf{86.0\%} & \textbf{0.783} & 95.0\%\\
+        SwinV2-Tiny & 80.0\% & 0.758 & 95.0\%\\
+        DINOv2 ViT-S/14 & 41.0\% & 0.340 & 71.0\%\\
+        \bottomrule
+      \end{tabular}
+      \vspace{0.6em}
+      \begin{beamercolorbox}[rounded=true,sep=0.6em,wd=\linewidth]{block body alerted}
+        \small\textbf{Interpretation:} the HW1 result favored ConvNeXtV2 in that initial setup, while the DINOv2 result indicated that the common recipe was not equally suitable for every architecture.
+      \end{beamercolorbox}
+      \smallnote{100 test images. These are the figures in the HW1 PDF, not the later run artifacts.}
+  \end{columns}
+  \source{HW1 PDF, pages 8--10}
+\end{frame}
+
+\begin{frame}{What HW1 revealed, and why the project needed to expand}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.5\textwidth}
+      \begin{block}{Research limitations}
+        \begin{itemize}\small
+          \item Dominant-object class is only a proxy for the whole scene.
+          \item Small, imbalanced dataset and very limited minority-class support.
+          \item One training seed per architecture.
+          \item Image-only benchmark cannot measure geographic transfer.
+          \item A class prediction alone does not provide spatial context or an audit workflow.
+        \end{itemize}
+      \end{block}
+    \column{0.5\textwidth}
+      \begin{block}{Product limitations}
+        \begin{itemize}\small
+          \item Single-image inference was the main user workflow.
+          \item No integrated AOI tiling and GIS-ready outputs in the initial demo.
+          \item No persistent geospatial session and analyst correction layer.
+          \item No unified UI for classification, detection, area screening, and review.
+          \item No natural-language visual analyst combining image and model evidence.
+        \end{itemize}
+      \end{block}
+  \end{columns}
+  \vspace{0.25em}
+  \begin{center}\color{SatNavy}\bfseries HW2 objective: turn the trained classifier into an inspectable, geospatially aware decision-support workflow.\end{center}
+  \source{HW1 PDF, pages 5 and 14; current project documentation}
+\end{frame}
+
+\begin{frame}{HW2 solution architecture: end-to-end system}
+  \centering
+  \begin{tikzpicture}[
+    node distance=0.35cm and 0.55cm,
+    box/.style={rounded corners=3pt,draw=SatLine,thick,fill=SatPale,align=center,text width=2.0cm,minimum height=0.72cm,font=\scriptsize},
+    data/.style={box,fill=SatBlue!9,draw=SatBlue},
+    model/.style={box,fill=SatSky!18,draw=SatBlue},
+    app/.style={box,fill=SatTeal!10,draw=SatTeal},
+    ai/.style={box,fill=SatAmber!18,draw=SatAmber},
+    human/.style={box,fill=SatRed!10,draw=SatRed},
+    arr/.style={-{Stealth[length=2mm]},thick,draw=SatMuted}
+  ]
+    \node[data] (dataset) {YOLO dataset\\RGB images + annotations};
+    \node[model,right=of dataset] (training) {Training paths\\ConvNeXtV2 / SwinV2 / DINOv2\\+ YOLO detector};
+    \node[model,right=of training] (registry) {Model registry\\checkpoints + metrics};
+    \node[model,right=of registry] (engine) {Shared inference\\ScenePredictor + calibration};
+    \draw[arr] (dataset)--(training);
+    \draw[arr] (training)--(registry);
+    \draw[arr] (registry)--(engine);
+
+    \node[app,below left=0.65cm and -0.15cm of engine] (cli) {CLI / batch};
+    \node[app,left=of cli] (workbench) {Streamlit Workbench\\Batch / Map / Review};
+    \node[app,right=of cli] (studio) {FastAPI Studio\\Single-page application};
+    \draw[arr] (engine.south) -- ++(0,-0.25) -| (workbench.north);
+    \draw[arr] (engine.south) -- ++(0,-0.25) -| (cli.north);
+    \draw[arr] (engine.south) -- ++(0,-0.25) -| (studio.north);
+
+    \node[data,below=0.55cm of studio] (db) {DuckDB / project files\\sessions + corrections + outputs};
+    \node[ai,left=1.5cm of db] (qwen) {Local Qwen2.5-VL\\visual + session context};
+    \node[human,left=1.55cm of qwen] (review) {Human review\\and decision};
+    \draw[arr] (studio)--(db);
+    \draw[arr] (studio.south west) -- ++(-0.2,-0.2) |- (qwen.north);
+    \draw[arr] (db.west)--(qwen.east);
+    \draw[arr] (qwen)--(review);
+
+    \node[draw=SatLine,rounded corners=5pt,fit=(dataset)(training)(registry)(engine),inner sep=0.22cm,label={[font=\scriptsize\bfseries,text=SatBlue]above:MODEL DEVELOPMENT AND INFERENCE}] {};
+    \node[draw=SatLine,rounded corners=5pt,fit=(workbench)(cli)(studio)(db)(qwen)(review),inner sep=0.22cm,label={[font=\scriptsize\bfseries,text=SatTeal]below:APPLICATIONS, ANALYSIS AND HUMAN OVERSIGHT}] {};
+  \end{tikzpicture}
+  \vspace{0.3em}
+  \smallnote{The classifier and detector remain separate model services. Qwen interprets available evidence; it does not replace the classifier, detector, or GIS engine.}
+  \source{Repository architecture: \code{src/satscene/engine.py}, \code{registry.py}, \code{geo.py}, \code{webserver.py}, \code{agentic.py}}
+\end{frame}
+
+\begin{frame}{HW2 engineering: shared inference and model governance}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.57\textwidth}
+      \begin{tikzpicture}[
+        node distance=0.23cm,
+        st/.style={rounded corners=3pt,draw=SatLine,fill=SatPale,minimum width=6.7cm,minimum height=0.48cm,align=center,font=\scriptsize},
+        ar/.style={-{Stealth[length=2mm]},thick,draw=SatTeal}
+      ]
+        \node[st] (a) {Model registry resolves checkpoint metadata and run provenance};
+        \node[st,below=of a] (b) {ScenePredictor preprocesses RGB and runs shared inference};
+        \node[st,below=of b] (c) {Raw and temperature-calibrated probability vectors};
+        \node[st,below=of c] (d) {Ranked top-3 classes, confidence, and review flag};
+        \node[st,below=of d,fill=SatTeal!10,draw=SatTeal] (e) {Same API is reused by image, batch, and tiled AOI workflows};
+        \draw[ar](a)--(b);\draw[ar](b)--(c);\draw[ar](c)--(d);\draw[ar](d)--(e);
+      \end{tikzpicture}
+    \column{0.39\textwidth}
+      \tagline{IMPORTANT ADDITIONS}
+      \begin{itemize}\small
+        \item Auto-select model using recorded validation macro-F1, with a visible selection reason.
+        \item Temperature scaling: $p=\operatorname{softmax}(z/T)$ when calibration metadata exists.
+        \item Preserve raw and calibrated scores in reports.
+        \item Low-confidence predictions are flagged for review rather than silently removed.
+        \item CSV exports and run metadata support reproducibility.
+      \end{itemize}
+      \vspace{0.15em}
+      \metric{DEFAULT REVIEW THRESHOLD}{0.50}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{HW2 geospatial capability: AOI tiling and GIS-ready products}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.53\textwidth}
+      \begin{tikzpicture}[
+        node distance=0.22cm,
+        b/.style={rounded corners=3pt,draw=SatLine,fill=SatPale,minimum width=5.35cm,minimum height=0.48cm,align=center,font=\scriptsize},
+        ar/.style={-{Stealth[length=2mm]},thick,draw=SatTeal}
+      ]
+        \node[b] (in) {Input: uploaded GeoTIFF or fetched RGB imagery};
+        \node[b,below=of in] (grid) {Validate CRS / transform, choose RGB bands, create tile grid};
+        \node[b,below=of grid] (cls) {Run the same ScenePredictor on each raster window};
+        \node[b,below=of cls] (map) {Write georeferenced class and confidence layers};
+        \node[b,below=of map,fill=SatTeal!10,draw=SatTeal] (out) {Tile CSV, preview map, GeoTIFFs, AOI summary, GeoJSON};
+        \draw[ar](in)--(grid);\draw[ar](grid)--(cls);\draw[ar](cls)--(map);\draw[ar](map)--(out);
+      \end{tikzpicture}
+    \column{0.43\textwidth}
+      \tagline{WHAT THE WORKFLOW SUPPORTS}
+      \begin{itemize}\scriptsize
+        \item Sliding-window classification across a georeferenced area.
+        \item Configurable tile size, stride, and RGB band selection.
+        \item Class raster retains source CRS and affine transform.
+        \item Confidence raster and tile-level predictions are exported.
+        \item Map inspection, low-confidence tile review, and GIS handoff.
+      \end{itemize}
+      \begin{beamercolorbox}[rounded=true,sep=0.45em,wd=\linewidth]{block body alerted}
+        \scriptsize\textbf{Scope boundary:} these are tile-level scene predictions, not pixel-wise semantic segmentation or a full land-cover survey.
+      \end{beamercolorbox}
+  \end{columns}
+  \source{\code{src/satscene/geo.py}; \code{src/satscene/workbench.py}; \code{src/satscene/webserver.py}}
+\end{frame}
+
+\begin{frame}{HW2 monitoring workflows: date comparison and use-case screens}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.49\textwidth}
+      \begin{block}{Two-date comparison}
+        \begin{center}
+          \tikz[baseline=-0.6ex]{\node[draw=SatBlue,fill=SatBlue!8,rounded corners,minimum width=1.5cm,minimum height=0.7cm,font=\scriptsize]{Date A};}
+          \hspace{0.4em}$+$\hspace{0.4em}
+          \tikz[baseline=-0.6ex]{\node[draw=SatTeal,fill=SatTeal!8,rounded corners,minimum width=1.5cm,minimum height=0.7cm,font=\scriptsize]{Date B};}
+          \\[0.25em]
+          \color{SatMuted}\scriptsize Aligned imagery and comparable tile settings
+          \\[0.25em]
+          {\color{SatTeal}\Large$\downarrow$}\\
+          \textbf{Per-class tile-share deltas}
+        \end{center}
+        \small
+        The workflow compares class proportions between two aligned date rasters and warns when tiling settings differ.
+      \end{block}
+    \column{0.47\textwidth}
+      \begin{block}{Program-oriented screening}
+        \begin{itemize}\small
+          \item Coastal and hydro monitoring.
+          \item Urban and infrastructure.
+          \item Agriculture and vegetation.
+          \item Hazard screening.
+        \end{itemize}
+        Program rules calculate flags and suggest analyst follow-ups from class mix, confidence, and review share.
+      \end{block}
+  \end{columns}
+  \vspace{0.2em}
+  \begin{beamercolorbox}[rounded=true,sep=0.6em,wd=\linewidth]{block body alerted}
+    \small\textbf{Interpretation:} class-share differences are screening signals, not measured land-area change and not pixel-level change detection. Imagery, registration, and the model output still require human review.
+  \end{beamercolorbox}
+  \source{\code{src/satscene/webserver.py} /api/compare\_aoi; \code{src/satscene/usecases.py}; \code{src/satscene/geo.py}}
+\end{frame}
+
+\begin{frame}{HW2 platform layer: applications, persistence, and deployment}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.32\textwidth}
+      \begin{beamercolorbox}[rounded=true,sep=0.4em,wd=\linewidth]{block body}
+        \tagline{STREAMLIT WORKBENCH}
+        \begin{itemize}\scriptsize
+          \item Project and batch inference.
+          \item GeoTIFF map and AOI workflows.
+          \item Accept, correct, or reject predictions.
+          \item Export corrected-label manifest.
+        \end{itemize}
+      \end{beamercolorbox}
+    \column{0.32\textwidth}
+      \begin{beamercolorbox}[rounded=true,sep=0.65em,wd=\linewidth]{block body}
+        \tagline{FASTAPI STUDIO}
+        \begin{itemize}\scriptsize
+          \item Single-page web interface.
+          \item Classification and YOLO detection.
+          \item AOI analysis and date comparison.
+          \item Dashboard, chat, GeoJSON, review.
+        \end{itemize}
+      \end{beamercolorbox}
+    \column{0.32\textwidth}
+      \begin{beamercolorbox}[rounded=true,sep=0.65em,wd=\linewidth]{block body}
+        \tagline{CLI AND BATCH}
+        \begin{itemize}\scriptsize
+          \item Scriptable inference paths.
+          \item Reproducible run selection.
+          \item CSV outputs and model artifacts.
+          \item Useful for automation and testing.
+        \end{itemize}
+      \end{beamercolorbox}
+  \end{columns}
+  \vspace{0.4em}
+  \begin{center}
+    \tikz[baseline=-0.5ex]{\node[draw=SatBlue,fill=SatBlue!8,rounded corners,inner sep=0.55em,font=\scriptsize\bfseries]{Studio: DuckDB geospatial sessions};}
+    \hspace{0.45em}
+    \tikz[baseline=-0.5ex]{\node[draw=SatTeal,fill=SatTeal!8,rounded corners,inner sep=0.55em,font=\scriptsize\bfseries]{Workbench: .satproj / SQLite};}
+  \end{center}
+  \vspace{0.3em}
+  \begin{beamercolorbox}[rounded=true,sep=0.55em,wd=\linewidth]{block body alerted}
+    \small\textbf{Deployment:} Docker Compose serves the CPU Studio API. The optional local MLX/Qwen vision-language runtime is for native Apple Silicon macOS and is not included in the Linux Docker image.
+  \end{beamercolorbox}
+  \source{\code{src/satscene/workbench.py}; \code{src/satscene/webserver.py}; \code{src/satscene/geodb.py}; \code{docs/WORKBENCH.md}}
+\end{frame}
+
+\begin{frame}{HW2 AI analyst: natural-language satellite imagery analysis}
+  \centering
+  \begin{tikzpicture}[
+    node distance=0.45cm and 0.55cm,
+    analystbox/.style={rounded corners=3pt,draw=SatLine,fill=SatPale,minimum width=2.4cm,minimum height=0.9cm,align=center,font=\scriptsize},
+    inputbox/.style={analystbox,fill=SatBlue!9,draw=SatBlue},
+    modelbox/.style={analystbox,fill=SatAmber!17,draw=SatAmber},
+    ar/.style={-{Stealth[length=2mm]},thick,draw=SatMuted}
+  ]
+    \node[inputbox] (image) {Selected image\\or AOI tile};
+    \node[inputbox,right=of image] (resolver) {Managed image\\reference / tile extraction};
+    \node[modelbox,right=of resolver] (qwen) {Qwen2.5-VL-7B\\local MLX runtime};
+    \node[inputbox,right=of qwen] (answer) {Natural-language\\analysis + caveats};
+    \draw[ar](image)--(resolver);\draw[ar](resolver)--(qwen);\draw[ar](qwen)--(answer);
+
+    \node[inputbox,below=0.65cm of qwen,xshift=-3.0cm] (classifier) {Classifier evidence\\class + top-k scores};
+    \node[inputbox,right=0.35cm of classifier] (detector) {YOLO evidence\\labels + boxes};
+    \node[inputbox,right=0.35cm of detector] (session) {AOI/session context\\class mix + flags + change};
+    \draw[ar](classifier.north) -- (qwen.south west);
+    \draw[ar](detector.north) -- (qwen.south);
+    \draw[ar](session.north) -- (qwen.south east);
+  \end{tikzpicture}
+  \vspace{0.55em}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.48\textwidth}
+      \begin{itemize}\small
+        \item Visual follow-up chat for an explicitly selected image.
+        \item AOI tile extraction and reuse for follow-up questions.
+        \item Separate tool lookups for class mix, confidence, change, model metrics, and review candidates.
+      \end{itemize}
+    \column{0.48\textwidth}
+      \begin{itemize}\small
+        \item Local inference keeps the configured Qwen model on the Mac.
+        \item Tool traces help inspect which data was retrieved.
+        \item Responses are advisory; image observations may be uncertain or inconsistent.
+      \end{itemize}
+  \end{columns}
+  \source{\code{src/satscene/agentic.py}; \code{src/satscene/webserver.py}; \code{configs/local_ai.yaml}; \code{docs/WORKBENCH.md}}
+\end{frame}
+
+\begin{frame}{HW2 experimental update: a more suitable recipe for each backbone}
+  \small
+  \begin{columns}[T,onlytextwidth]
+    \column{0.58\textwidth}
+      \textbf{Recorded current run configurations}
+      \vspace{0.2em}
+      \scriptsize
+      \begin{tabular}{lrrrl}
+        \toprule
+        \textbf{Backbone} & \textbf{Backbone LR} & \textbf{Head LR} & \textbf{Epochs} & \textbf{Loss setup}\\
+        \midrule
+        ConvNeXtV2 & $1\times10^{-4}$ & $1\times10^{-4}$ & 25 max & Cross-entropy\\
+        SwinV2 & $3\times10^{-4}$ & $3\times10^{-4}$ & 25 & Cross-entropy\\
+        DINOv2 & $1\times10^{-5}$ & $3\times10^{-4}$ & 25 & Class-weighted\\
+        \bottomrule
+      \end{tabular}
+      \vspace{0.35em}
+      \begin{itemize}\scriptsize
+        \item Seed 42; batch size 16; checkpoint selection by validation macro-F1.
+        \item Per-backbone optimizer settings replace the assumption that one learning rate is equally suitable for every architecture.
+        \item DINOv2 uses a lower backbone rate and a separate head rate in its recorded run.
+      \end{itemize}
+    \column{0.40\textwidth}
+      \begin{tikzpicture}[x=0.045cm,y=0.62cm]
+        \node[anchor=west,font=\scriptsize\bfseries,text=SatNavy] at (0,3.8) {Validation accuracy and macro-F1};
+        \foreach \y/\name/\acc/\fone in {3/ConvNeXtV2/80/79.9,2/SwinV2/78.5/78.1,1/DINOv2/78/77.2}{
+          \node[anchor=east,font=\tiny,text=SatInk] at (-1,\y) {\name};
+          \fill[SatBlue] (0,\y-0.11) rectangle (\acc,\y+0.04);
+          \fill[SatTeal] (0,\y-0.30) rectangle (\fone,\y-0.16);
+          \node[anchor=west,font=\tiny,text=SatMuted] at (\acc+1,\y-0.02) {\acc\%};
+        }
+        \node[anchor=west,font=\tiny,text=SatBlue] at (0,-0.05) {Accuracy};
+        \node[anchor=west,font=\tiny,text=SatTeal] at (25,-0.05) {Macro-F1 (x100)};
+        \draw[SatLine] (0,0.3)--(100,0.3);
+      \end{tikzpicture}
+      \smallnote{Current validation artifacts, n = 200.}
+  \end{columns}
+  \source{\code{runs/*/config.json}; \code{runs/*/training/history.json}; README Results}
+\end{frame}
+
+\begin{frame}{Current saved evaluation: updated repository results}
+  \small
+  \textbf{Validation split (n = 200)}
+  \vspace{0.2em}
+  \scriptsize
+  \begin{tabular}{lrrrrr}
+    \toprule
+    \textbf{Model} & \textbf{Accuracy} & \textbf{Macro-F1} & \textbf{Balanced Acc.} & \textbf{Top-3} & \textbf{ECE}\\
+    \midrule
+    ConvNeXtV2-Tiny & \textbf{80.0\%} & \textbf{0.799} & \textbf{0.818} & \textbf{93.5\%} & 0.095\\
+    SwinV2-Tiny & 78.5\% & 0.781 & 0.782 & 93.0\% & 0.170\\
+    DINOv2 ViT-S/14 & 78.0\% & 0.772 & 0.791 & 92.0\% & 0.091\\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.65em}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.48\textwidth}
+      \begin{beamercolorbox}[rounded=true,sep=0.65em,wd=\linewidth]{block body}
+        \tagline{WHAT IMPROVED}
+        \begin{itemize}\small
+          \item DINOv2 validation accuracy is now 78.0\% in the current saved run, compared with 38.0\% in the earlier archived recipe discussed in the project notes.
+          \item The recorded results are closer across the three backbones.
+        \end{itemize}
+      \end{beamercolorbox}
+    \column{0.48\textwidth}
+      \begin{beamercolorbox}[rounded=true,sep=0.65em,wd=\linewidth]{block body alerted}
+        \tagline{COMPARABILITY NOTE}
+        \small HW1's submitted table and the present run artifacts use different experiment snapshots and settings. This is an engineering update, not a fully controlled same-recipe ablation.
+      \end{beamercolorbox}
+  \end{columns}
+  \source{Current main branch: \code{runs/convnextv2_tiny/validation/metrics.json}, \code{runs/swinv2_tiny_window8/validation/metrics.json}, \code{runs/dinov2_vit_small/validation/metrics.json}}
+\end{frame}
+
+\begin{frame}{Current saved evaluation: held-out test diagnostics}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.48\textwidth}
+      \scriptsize
+      \begin{tabular}{lrrrr}
+        \toprule
+        \textbf{Model} & \textbf{Acc.} & \textbf{Macro-F1} & \textbf{ECE} & \textbf{Brier}\\
+        \midrule
+        ConvNeXtV2 & \textbf{88.0\%} & \textbf{0.803} & \textbf{0.049} & \textbf{0.223}\\
+        SwinV2 & 80.0\% & 0.694 & 0.166 & 0.335\\
+        DINOv2 & 80.0\% & 0.737 & 0.067 & 0.286\\
+        \bottomrule
+      \end{tabular}
+      \vspace{0.6em}
+      \begin{beamercolorbox}[rounded=true,sep=0.65em,wd=\linewidth]{block body}
+        \small\textbf{Current artifact headline:} ConvNeXtV2-Tiny records the strongest test accuracy and macro-F1 among these saved checkpoints. DINOv2's result is substantially improved relative to the earlier HW1 table.
+      \end{beamercolorbox}
+      \vspace{0.3em}
+      \smallnote{n = 100 for each model. Current test files are in runs/comparison/test\_diagnostics/.}
+    \column{0.49\textwidth}
+      \begin{tikzpicture}[x=0.045cm,y=0.85cm]
+        \node[anchor=west,font=\scriptsize\bfseries,text=SatNavy] at (0,3.6) {Test accuracy (n = 100)};
+        \foreach \y/\name/\acc/\col in {2.7/ConvNeXtV2/88/SatBlue,1.8/SwinV2/80/SatTeal,0.9/DINOv2/80/SatAmber}{
+          \node[anchor=east,font=\scriptsize,text=SatInk] at (-1,\y) {\name};
+          \fill[\col] (0,\y-0.15) rectangle (\acc,\y+0.15);
+          \node[anchor=west,font=\scriptsize\bfseries,text=SatInk] at (\acc+1,\y) {\acc\%};
+        }
+        \draw[SatLine] (0,0.25)--(100,0.25);
+        \foreach \x in {0,20,40,60,80,100}{\draw[SatLine] (\x,0.25)--(\x,0.35);\node[font=\tiny,text=SatMuted,anchor=north] at (\x,0.22) {\x};}
+      \end{tikzpicture}
+  \end{columns}
+  \vspace{0.3em}
+  \begin{beamercolorbox}[rounded=true,sep=0.55em,wd=\linewidth]{block body alerted}
+    \small\textbf{Evaluation caveat:} this supplied test split has already been evaluated and inspected. It is not a blind set for further tuning; a new independent test set is needed for final generalization claims.
+  \end{beamercolorbox}
+  \source{Current main branch: \code{runs/comparison/test_diagnostics/*/metrics.json}; README Sections 5.5--7}
+\end{frame}
+
+\begin{frame}{HW2 quality and interpretability: from scores to review evidence}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.52\textwidth}
+      \begin{block}{Dataset and model diagnostics}
+        \begin{itemize}\footnotesize\setlength{\itemsep}{1pt}
+          \item Automated split audit: class counts, label integrity, duplicates.
+          \item Calibration: ECE, Brier score, and temperature scaling.
+          \item Risk-coverage curves and per-class confusion diagnostics.
+          \item Paired comparisons of recorded model predictions.
+        \end{itemize}
+      \end{block}
+      \begin{block}{Explainability and analyst review}
+        \begin{itemize}\footnotesize\setlength{\itemsep}{1pt}
+          \item Grad-CAM overlays support visual error inspection across the three backbones.
+          \item Analysts accept, correct, or reject predictions.
+          \item Corrected labels form a future retraining manifest.
+        \end{itemize}
+      \end{block}
+    \column{0.44\textwidth}
+      \begin{beamercolorbox}[rounded=true,sep=0.65em,wd=\linewidth]{block body}
+        \tagline{ANNOTATION AUDIT}
+        \footnotesize
+        Mixed object classes occur in 101 train, 27 validation, and 6 test images. Annotation order resolves ties.
+      \end{beamercolorbox}
+      \vspace{0.35em}
+      \begin{beamercolorbox}[rounded=true,sep=0.65em,wd=\linewidth]{block body}
+        \tagline{DUPLICATE CHECK}
+        \footnotesize
+        Saved exact and perceptual duplicate audits report no duplicate groups under their checks.
+      \end{beamercolorbox}
+      \vspace{0.35em}
+      \begin{tikzpicture}[node distance=0.25cm and 0.25cm,bb/.style={rounded corners=3pt,draw=SatLine,fill=SatPale,minimum width=1.5cm,minimum height=0.55cm,align=center,font=\tiny}]
+        \node[bb] (cal) {Calibration\\ECE / Brier};
+        \node[bb,right=of cal] (risk) {Selective\\risk / coverage};
+        \node[bb,right=of risk] (cam) {Grad-CAM\\overlays};
+        \draw[-{Stealth[length=1.5mm]},SatTeal] (cal)--(risk);
+        \draw[-{Stealth[length=1.5mm]},SatTeal] (risk)--(cam);
+      \end{tikzpicture}
+      \smallnote{Diagnostics guide review; they do not prove a prediction is correct.}
+  \end{columns}
+  \source{\code{src/satscene/diagnostics.py}; \code{src/satscene/explain.py}; \code{src/satscene/project.py}; \code{runs/comparison/dataset_audit/}}
+\end{frame}
+
+\begin{frame}{Repository implementation map}
+  \scriptsize
+  \begin{tabularx}{\textwidth}{>{\bfseries}p{0.33\textwidth}X}
+    \toprule
+    \textbf{Area} & \textbf{Main implementation files and responsibility}\\
+    \midrule
+    Models and training & \code{src/satscene/model.py}, \code{train.py}, \code{data.py}, \code{labels.py}: model creation, label parsing, transforms, training, and evaluation.\\
+    Inference and registry & \code{engine.py}, \code{registry.py}, \code{runtime.py}: shared prediction reports, checkpoint resolution, calibration, and device selection.\\
+    Geospatial workflow & \code{geo.py}, \code{tiles.py}, \code{report.py}: raster tiling, map products, area summaries, and HTML AOI briefs.\\
+    Detection and explainability & \code{detection.py}, \code{explain.py}: YOLO region predictions and Grad-CAM overlays.\\
+    Applications & \code{app.py}, \code{desktop.py}, \code{workbench.py}, \code{webserver.py}, \code{src/webapp/static/}: local clients, Workbench, FastAPI Studio, and frontend.\\
+    Analyst and persistence & \code{agentic.py}, \code{advisor.py}, \code{usecases.py}, \code{geodb.py}, \code{project.py}: Qwen/tool chat, narratives, use-case flags, sessions, and corrections.\\
+    Quality and research artifacts & \code{tests/}, \code{runs/}, \code{scripts/}, \code{docs/}: tests, metrics, figures, audit tools, experiment notes, and setup guides.\\
+    \bottomrule
+  \end{tabularx}
+  \vspace{0.4em}
+  \begin{beamercolorbox}[rounded=true,sep=0.6em,wd=\linewidth]{block body}
+    \small The repository includes dedicated tests for model/data utilities, inference, geospatial workflows, persistence, FastAPI endpoints, Workbench behavior, and browser/native interactions. Test execution status is not claimed in this presentation.
+  \end{beamercolorbox}
+  \source{Repository tree on main; \code{tests/}; \code{src/satscene/}}
+\end{frame}
+
+\begin{frame}{HW2 progress status and integration boundary}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.5\textwidth}
+      \tagline{PRESENT IN THE MAIN REPOSITORY}
+      \begin{itemize}\small
+        \item Shared model registry and calibrated inference.
+        \item YOLO detection and georeferenced AOI products.
+        \item Date comparison and program screening.
+        \item Streamlit Workbench and FastAPI Studio.
+        \item DuckDB sessions, review corrections, GeoJSON, Grad-CAM, and local Qwen visual chat.
+        \item Solution-architecture diagram in the README.
+      \end{itemize}
+    \column{0.46\textwidth}
+      \begin{beamercolorbox}[rounded=true,sep=0.7em,wd=\linewidth]{block body alerted}
+        \tagline{ADDITIONAL ANALYST REFINEMENTS}
+        \small The branch \code{feature/satellite-imagery-analyst} contains further work that is not yet merged into main:
+        \begin{itemize}\scriptsize
+          \item Satellite-specific Qwen system instructions.
+          \item Active-session context in VLM prompts, with aggregate-versus-image distinction.
+          \item Classifier top-k and YOLO box evidence passed from selected results.
+          \item Analyst-focused UI prompts and regression assertions.
+        \end{itemize}
+        \smallnote{These changes are committed on the feature branch; they should be integrated and tested before being described as part of main.}
+      \end{beamercolorbox}
+  \end{columns}
+  \vspace{0.35em}
+  \smallnote{Git branches diverged after the architecture README update. The presentation documents main plus clearly-labelled feature-branch work; no claim is made that the feature branch has been merged.}
+\end{frame}
+
+\begin{frame}{Limitations and research priorities}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.49\textwidth}
+      \begin{block}{Current limitations}
+        \begin{itemize}\small
+          \item 1,000 images; sparse support for several classes.
+          \item Image-level targets are dominant-object proxy labels.
+          \item One recorded seed per architecture.
+          \item Supplied test set has already been evaluated.
+          \item JPEG benchmark has no geographic provenance, so geographic transfer is unknown.
+          \item Tile scene labels are not semantic segmentation; class shares are not land-area percentages.
+          \item No NDVI, DEM, or elevation analysis is implemented.
+        \end{itemize}
+      \end{block}
+    \column{0.49\textwidth}
+      \begin{block}{Next work}
+        \begin{itemize}\small
+          \item Conduct a manual audit of derived scene labels and mixed-scene cases.
+          \item Add geographically diverse data and a fresh untouched test set.
+          \item Repeat selected recipes across multiple random seeds.
+          \item Evaluate calibration and review thresholds on validation data.
+          \item Validate AOI/date-screening workflows against external reference data.
+          \item Curate a visual-QA benchmark for the Qwen analyst.
+          \item Merge the analyst refinement branch after regression testing.
+        \end{itemize}
+      \end{block}
+  \end{columns}
+  \source{README Sections 2, 6, 7; \code{docs/EXPERIMENT_PLAN.md}; \code{docs/WORKBENCH.md}}
+\end{frame}
+
+\begin{frame}{Conclusion: what HW2 contributes}
+  \begin{center}
+    {\color{SatNavy}\LARGE\bfseries SatScene has evolved from a classifier demo into an integrated satellite-imagery decision-support prototype.}
+  \end{center}
+  \vspace{0.5em}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.32\textwidth}\metric{MODEL LAYER}{14 classes}
+      \small Shared inference, calibration, detection, explainability, and recorded evaluation.
+    \column{0.32\textwidth}\metric{GEOSPATIAL LAYER}{AOI + dates}
+      \small Tile-level maps, confidence layers, comparison summaries, and review outputs.
+    \column{0.32\textwidth}\metric{ANALYST LAYER}{Local Qwen}
+      \small Natural-language visual follow-up with model/session context and human oversight.
+  \end{columns}
+  \vspace{0.55em}
+  \begin{beamercolorbox}[rounded=true,sep=0.8em,wd=\linewidth]{block body}
+    \centering\small The contribution is the integration of existing deep-learning models, geospatial processing, persistent review, and local AI assistance into one inspectable workflow. Results remain bounded by proxy labels, small samples, and the current evaluation design.
+  \end{beamercolorbox}
+  \vspace{0.45em}
+  \centering {\color{SatTeal}\Large\bfseries Thank you}\quad {\color{SatMuted}\large Questions and discussion}
+\end{frame}
+
+\end{document}
