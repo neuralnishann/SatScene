@@ -304,6 +304,10 @@ def api_agent_status() -> dict[str, Any]:
         "busy": _agent_worker.busy,
         "context": ({"tiles": active.get("tiles"), "run": active.get("run"),
                      "source": active.get("raster"), "labeled": labeled,
+                     "crs": active.get("crs"),
+                     "location": active.get("location"),
+                     "tile_size": active.get("tile_size"),
+                     "stride": active.get("stride"),
                      "change_available": bool(_cache.get("active_change"))}
                     if active else None),
         "classifier_loaded": any(key.startswith("predictor:") for key in _cache),
@@ -774,6 +778,7 @@ def api_analyze_aoi(
     stride: int = Form(224),
     fetch: bool = Form(False),
     demo: bool = Form(False),
+    demo_scenario: str = Form("mixed"),
     location: str | None = Form(None),
     place_lat: float | None = Form(None),
     place_lon: float | None = Form(None),
@@ -816,19 +821,28 @@ def api_analyze_aoi(
         provenance["location"] = location_name
         raster_path = Path(provenance["path"])
     elif demo:
+        from satscene.geo import GeoEngineError, create_demo_aoi_raster
+
         demo_path = ROOT / "runs" / "demo_aoi_mosaic.tif"
         raster_path = WORK_DIR / "aoi" / aoi_id / "source.tif"
-        location_name = "Moscow demo AOI"
-        if demo_path.is_file():
+        scenario = (demo_scenario or "mixed").strip().lower()
+        if scenario in ("moscow", "mixed") and demo_path.is_file():
             raster_path.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(demo_path, raster_path)
+            location_name = "Moscow demo AOI"
             provenance = {"source": "project demo GeoTIFF", "synthetic": False}
         else:
-            from satscene.geo import create_demo_aoi_raster
-
-            create_demo_aoi_raster(raster_path)
-            provenance = {"source": "synthetic demo GeoTIFF", "synthetic": True}
-            location_name = "Synthetic demo area (not satellite imagery)"
+            effective = "mixed" if scenario in ("moscow", "") else scenario
+            try:
+                create_demo_aoi_raster(raster_path, scenario=effective)
+            except GeoEngineError as error:
+                raise HTTPException(422, str(error)) from error
+            location_name = _DEMO_SCENARIO_LABELS.get(
+                effective, "Synthetic demo area (not satellite imagery)")
+            provenance = {
+                "source": f"synthetic demo GeoTIFF · {effective}",
+                "synthetic": True,
+            }
         provenance.update({"attribution": None, "location": location_name})
     elif raster is not None:
         raster_path = _save_upload(raster, ".tif")
@@ -899,7 +913,7 @@ def api_analyze_aoi(
         "run": run_name,
         "summary": {key: summary[key] for key in (
             "raster", "crs", "width", "height", "tiles", "tile_size",
-            "stride", "per_class", "class_names", "location")},
+            "stride", "bounds", "resolution", "per_class", "class_names", "location")},
         "briefing": briefing,
         "provenance": provenance,
         "preview_url": url(preview),
@@ -910,6 +924,66 @@ def api_analyze_aoi(
                       "briefing_html": url(briefing_path)},
         "tile_rows": summary["tile_rows"],
     }
+
+
+_DEMO_SCENARIO_LABELS = {
+    "mixed": "Synthetic demo area (not satellite imagery)",
+    "urban": "Synthetic urban demo area (not satellite imagery)",
+    "coastal": "Synthetic coastal demo area (not satellite imagery)",
+    "farmland": "Synthetic farmland demo area (not satellite imagery)",
+}
+_DEMO_GEOTIFF_SCENARIOS = {"moscow", "mixed", "urban", "coastal", "farmland"}
+_TEMPORAL_DEMO_SCENARIOS = {"urban_growth", "coastal_development"}
+
+
+@app.get("/api/aoi_demo/{scenario}")
+def api_aoi_demo(scenario: str) -> FileResponse:
+    """Demo AOI GeoTIFF: the bundled Moscow mosaic or a synthetic scenario."""
+    scenario = scenario.strip().lower()
+    if scenario not in _DEMO_GEOTIFF_SCENARIOS:
+        raise HTTPException(404, f"Unknown demo scenario: {scenario}")
+    if scenario == "moscow":
+        demo_path = ROOT / "runs" / "demo_aoi_mosaic.tif"
+        if demo_path.is_file():
+            return FileResponse(
+                demo_path, media_type="image/tiff", filename="moscow-demo.tif",
+                headers={"X-Aoi-Demo-Synthetic": "false"})
+    from satscene.geo import GeoEngineError, create_demo_aoi_raster
+
+    effective = "mixed" if scenario == "moscow" else scenario
+    target = WORK_DIR / "aoi_demo" / f"{effective}.tif"
+    try:
+        if not target.is_file():
+            create_demo_aoi_raster(target, scenario=effective)
+    except GeoEngineError as error:
+        raise HTTPException(422, str(error)) from error
+    return FileResponse(
+        target, media_type="image/tiff", filename=f"{effective}-demo.tif",
+        headers={"X-Aoi-Demo-Synthetic": "true"})
+
+
+@app.get("/api/temporal_demo/{scenario}/{side}")
+def api_temporal_demo(scenario: str, side: str) -> FileResponse:
+    """One half (before/after) of a synthetic, pixel-aligned demo pair."""
+    scenario = scenario.strip().lower()
+    if scenario not in _TEMPORAL_DEMO_SCENARIOS:
+        raise HTTPException(404, f"Unknown temporal demo: {scenario}")
+    if side not in {"before", "after"}:
+        raise HTTPException(404, "side must be 'before' or 'after'")
+    from satscene.geo import GeoEngineError, create_temporal_demo_pair
+
+    directory = WORK_DIR / "temporal_demo" / scenario
+    try:
+        if not (directory / "after.tif").is_file():
+            create_temporal_demo_pair(directory, scenario)
+    except GeoEngineError as error:
+        raise HTTPException(422, str(error)) from error
+    target = directory / f"{side}.tif"
+    if not target.is_file():
+        raise HTTPException(500, f"Temporal demo asset {side}.tif was not created")
+    return FileResponse(
+        target, media_type="image/tiff", filename=f"{scenario}-{side}.tif",
+        headers={"X-Aoi-Demo-Synthetic": "true"})
 
 
 @app.post("/api/geocode_place")
@@ -1071,8 +1145,30 @@ def _active_session_summary() -> dict[str, Any]:
     return _demo_summary(run_name)
 
 
-def _toolkit(runner: Any, summary: dict[str, Any] | None = None) -> AnalysisToolkit:
+def _toolkit(runner: Any, summary: dict[str, Any] | None = None,
+             run_name: str | None = None) -> AnalysisToolkit:
     """Agent tools bound to the analysis Studio is currently looking at."""
+    image_classifier_fn = None
+    if run_name:
+        def classify_chat_image(path: str) -> dict[str, Any]:
+            predictor = _predictor(run_name)
+            report = _predict_batch(predictor, [path])[0]
+            return {
+                "checkpoint": report.get("run", run_name),
+                "model": report.get("model_name"),
+                "predicted_class": report.get("predicted_class"),
+                "confidence_score": round(float(report.get("confidence", 0)), 4),
+                "confidence_calibrated": predictor.temperature is not None,
+                "low_confidence_flag": bool(report.get("low_confidence")),
+                "review_threshold": predictor.low_confidence,
+                "top_alternatives": [
+                    {"class": name, "score": round(float(score), 4)}
+                    for name, score in (report.get("top_k") or [])[1:3]
+                ],
+                "scope": "one scene label for the whole image or tile",
+            }
+
+        image_classifier_fn = classify_chat_image
     return AnalysisToolkit(
         summary if summary is not None else _active_session_summary(),
         change=(summary.get("comparison") if summary is not None
@@ -1080,6 +1176,7 @@ def _toolkit(runner: Any, summary: dict[str, Any] | None = None) -> AnalysisTool
         runs_dir="runs",
         project_path=str(ROOT / "runs" / "workbench" / "workbench.satproj"),
         vision_fn=_vision_fn(runner) if runner.model_type == "vlm" else None,
+        image_classifier_fn=image_classifier_fn,
     )
 
 
@@ -1153,8 +1250,8 @@ def _chat_history(raw: str) -> list[dict[str, str]]:
         raise HTTPException(400, f"history must be a JSON list: {error}") from error
     if not isinstance(turns, list):
         raise HTTPException(400, "history must be a JSON list")
-    return [{"role": str(turn["role"]), "content": str(turn["content"])[:4000]}
-            for turn in turns
+    return [{"role": str(turn["role"]), "content": str(turn["content"])[:2400]}
+            for turn in turns[-8:]
             if isinstance(turn, dict) and turn.get("role") in ("user", "assistant")
             and turn.get("content")]
 
@@ -1207,7 +1304,7 @@ def api_chat_stream(
                     messages, images=images, max_tokens=max_tokens, cancel=cancel))
 
             session = ChatSession(
-                _local_chat_fn(), _toolkit(runner, active), stream_fn=stream_fn,
+                _local_chat_fn(), _toolkit(runner, active, run_name), stream_fn=stream_fn,
                 is_vlm=runner.model_type == "vlm",
             )
             session.messages.extend(turns)
@@ -1262,6 +1359,13 @@ def api_agent_context() -> dict[str, Any]:
         "run": active.get("run"),
         "model_name": active.get("model_name"),
         "source": active.get("raster"),
+        "location": active.get("location"),
+        "crs": active.get("crs"),
+        "bounds": active.get("bounds"),
+        "width": active.get("width"),
+        "height": active.get("height"),
+        "tile_size": active.get("tile_size"),
+        "stride": active.get("stride"),
         "labeled": any(row.get("true_class") for row in rows),
         "per_class": active.get("per_class", {}),
         "change": _cache.get("active_change"),
@@ -1375,7 +1479,7 @@ def api_chat(
     """Agent chat in one response (the UI uses the streaming route)."""
     run_name = _resolve_run(run)
     runner = _local_runner_or_503()
-    session = ChatSession(_local_chat_fn(), _toolkit(runner),
+    session = ChatSession(_local_chat_fn(), _toolkit(runner, run_name=run_name),
                           is_vlm=runner.model_type == "vlm")
     session.messages.extend(_chat_history(history))
     image_path = _chat_image_path(image, image_ref)

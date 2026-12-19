@@ -44,7 +44,7 @@ RUN mkdir -p /app/runs /app/data \
 
 USER satscene
 
-RUN python -c "import torch, torchvision, timm; import satscene.webserver as app; assert app.STATIC_DIR.is_dir(), app.STATIC_DIR; print(f'CPU runtime: torch {torch.__version__}, torchvision {torchvision.__version__}, timm {timm.__version__}; frontend: {app.STATIC_DIR}')"
+RUN python -c "import rasterio, torch, torchvision, timm; import satscene.webserver as app; assert app.STATIC_DIR.is_dir(), app.STATIC_DIR; print(f'CPU runtime: torch {torch.__version__}, torchvision {torchvision.__version__}, timm {timm.__version__}, rasterio {rasterio.__version__}; frontend: {app.STATIC_DIR}')"
 
 EXPOSE 8000
 

@@ -105,34 +105,126 @@ def bbox_around_point(longitude: float, latitude: float,
     return west, south, east, north
 
 
-def create_demo_aoi_raster(output_path: str | Path) -> Path:
-    """Write a small synthetic, georeferenced RGB raster for pipeline smoke tests."""
+def create_demo_aoi_raster(output_path: str | Path,
+                           scenario: str = "mixed") -> Path:
+    """Write a synthetic, georeferenced RGB raster for AOI demos and smoke tests."""
     from rasterio.transform import from_bounds
+
+    if scenario not in {"mixed", "urban", "coastal", "farmland"}:
+        raise GeoEngineError(
+            "Unknown synthetic demo scenario. Choose mixed, urban, coastal, or farmland."
+        )
 
     width = height = 448
     y, x = np.indices((height, width))
     rgb = np.empty((3, height, width), dtype=np.uint8)
-    blocks = ((x // 32 + y // 32) % 2).astype(np.uint8)
-    rgb[0] = 62 + blocks * 22
-    rgb[1] = 104 + ((x // 48) % 2) * 24
-    rgb[2] = 63 + ((y // 40) % 2) * 18
+    if scenario == "urban":
+        rgb[:] = np.array([96, 105, 108], dtype=np.uint8)[:, None, None]
+        roads = (x % 64 < 12) | (y % 64 < 12)
+        rgb[:, roads] = np.array([[55], [62], [67]], dtype=np.uint8)
+        buildings = ((x % 64 > 17) & (x % 64 < 58)
+                     & (y % 64 > 17) & (y % 64 < 58))
+        blocks = ((x // 64 + y // 64) % 3 == 0)
+        rgb[:, buildings & blocks] = np.array([[172], [157], [139]], dtype=np.uint8)
+        rgb[:, buildings & ~blocks] = np.array([[137], [146], [151]], dtype=np.uint8)
+        park = (x > 278) & (x < 390) & (y > 42) & (y < 168)
+        rgb[:, park] = np.array([[65], [135], [72]], dtype=np.uint8)
+    elif scenario == "coastal":
+        rgb[0], rgb[1], rgb[2] = 36, 105, 164
+        shoreline = (width * 0.43 + 34 * np.sin(y / 47)).astype(int)
+        land = x > shoreline
+        rgb[0, land], rgb[1, land], rgb[2, land] = 166, 176, 112
+        fields = land & (((x // 24 + y // 38) % 2) == 0)
+        rgb[0, fields], rgb[1, fields], rgb[2, fields] = 132, 165, 84
+        beach = land & (x < shoreline + 12)
+        rgb[0, beach], rgb[1, beach], rgb[2, beach] = 220, 199, 144
+        harbor = (x > 278) & (x < 365) & (y > 145) & (y < 195)
+        rgb[0, harbor], rgb[1, harbor], rgb[2, harbor] = 57, 91, 128
+    elif scenario == "farmland":
+        rgb[0], rgb[1], rgb[2] = 92, 153, 72
+        field_rows = ((x + 2 * y) // 34) % 2 == 0
+        rgb[0, field_rows], rgb[1, field_rows], rgb[2, field_rows] = 157, 177, 88
+        farm_track = np.abs((x - 0.62 * y) - 74) < 7
+        rgb[0, farm_track], rgb[1, farm_track], rgb[2, farm_track] = 120, 101, 69
+        stream_x = (width * 0.82 + 10 * np.sin(y / 33)).astype(int)
+        stream = np.abs(x - stream_x) < 5
+        rgb[0, stream], rgb[1, stream], rgb[2, stream] = 54, 123, 164
+        settlement = (x > 42) & (x < 126) & (y > 286) & (y < 388)
+        roofs = settlement & ((x % 25 < 15) & (y % 25 < 15))
+        rgb[0, roofs], rgb[1, roofs], rgb[2, roofs] = 154, 127, 112
+    else:
+        blocks = ((x // 32 + y // 32) % 2).astype(np.uint8)
+        rgb[0] = 62 + blocks * 22
+        rgb[1] = 104 + ((x // 48) % 2) * 24
+        rgb[2] = 63 + ((y // 40) % 2) * 18
 
-    river_x = (width * 0.58 + 22 * np.sin(y / 38)).astype(int)
-    water = np.abs(x - river_x) < 15
-    rgb[:, water] = np.array([[42], [120], [184]], dtype=np.uint8)
-    urban = ((x // 36) % 3 == 0) & ((y // 36) % 3 == 1) & ~water
-    rgb[:, urban] = np.array([[144], [139], [128]], dtype=np.uint8)
+        river_x = (width * 0.58 + 22 * np.sin(y / 38)).astype(int)
+        water = np.abs(x - river_x) < 15
+        rgb[:, water] = np.array([[42], [120], [184]], dtype=np.uint8)
+        urban = ((x // 36) % 3 == 0) & ((y // 36) % 3 == 1) & ~water
+        rgb[:, urban] = np.array([[144], [139], [128]], dtype=np.uint8)
 
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
+    if scenario == "mixed":
+        crs = "EPSG:4326"
+        bounds = (37.58, 55.74, 37.62, 55.78)
+    else:
+        # A local projected grid keeps synthetic examples georeferenced without
+        # suggesting that the generated pixels are imagery from a real place.
+        crs = "EPSG:3857"
+        bounds = (-5_000, -5_000, 5_000, 5_000)
     with rasterio.open(
         output_path, "w", driver="GTiff", width=width, height=height,
-        count=3, dtype="uint8", crs="EPSG:4326",
-        transform=from_bounds(37.58, 55.74, 37.62, 55.78, width, height),
+        count=3, dtype="uint8", crs=crs,
+        transform=from_bounds(*bounds, width, height),
         compress="deflate",
     ) as target:
         target.write(rgb)
     return output_path
+
+
+def create_temporal_demo_pair(output_dir: str | Path,
+                              scenario: str) -> tuple[Path, Path]:
+    """Create a synthetic, pixel-aligned before/after GeoTIFF demo pair."""
+    import tempfile
+
+    if scenario not in {"urban_growth", "coastal_development"}:
+        raise GeoEngineError(
+            "Unknown temporal demo. Choose urban_growth or coastal_development."
+        )
+
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    first_base, second_base = (
+        ("farmland", "urban") if scenario == "urban_growth"
+        else ("coastal", "farmland")
+    )
+    with tempfile.TemporaryDirectory(prefix="satscene-change-demo-") as temp_dir:
+        first_path = create_demo_aoi_raster(Path(temp_dir) / "first.tif", first_base)
+        second_path = create_demo_aoi_raster(Path(temp_dir) / "second.tif", second_base)
+        with rasterio.open(first_path) as first, rasterio.open(second_path) as second:
+            before = first.read()
+            after_template = second.read()
+            profile = first.profile.copy()
+
+    # Keep both rasters on the same base landscape and edit one region to
+    # represent a simple synthetic land-cover transition.
+    after = before.copy()
+    height, width = before.shape[1:]
+    y, x = np.indices((height, width))
+    if scenario == "urban_growth":
+        changed = (x > width * 0.52) & (x < width * 0.9) & (y > height * 0.12) & (y < height * 0.78)
+        after[:, changed] = after_template[:, changed]
+    else:
+        changed = (x > width * 0.48) & (x < width * 0.78) & (y > height * 0.25) & (y < height * 0.75)
+        after[:, changed] = after_template[:, changed]
+
+    paths = (output_dir / "before.tif", output_dir / "after.tif")
+    for path, pixels in zip(paths, (before, after)):
+        with rasterio.open(path, "w", **profile) as target:
+            target.write(pixels)
+    return paths
 
 
 def geocode_place(query: str) -> list[dict[str, Any]]:
@@ -251,6 +343,8 @@ def classify_raster(
         crs = source.crs
         transform = source.transform
         width, height = source.width, source.height
+        bounds = tuple(float(value) for value in source.bounds)
+        resolution = tuple(float(value) for value in source.res)
         windows = list(tile_windows(width, height, tile_size, stride))
         tile_rows: list[dict[str, Any]] = []
         class_map = _class_ids_from_names(predictor.class_names)
@@ -304,6 +398,8 @@ def classify_raster(
         "crs": str(crs) if crs else None,
         "width": width,
         "height": height,
+        "bounds": bounds,
+        "resolution": resolution,
         "tile_size": tile_size,
         "stride": stride or tile_size,
         "tiles": len(tile_rows),
