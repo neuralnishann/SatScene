@@ -32,7 +32,6 @@ def create_loopback_listener(port: int = 0) -> socket.socket:
         raise ValueError("port must be between 0 and 65535")
 
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
         listener.bind((LOOPBACK, int(port)))
         listener.listen(128)
