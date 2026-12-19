@@ -1,10 +1,12 @@
 # SatScene on macOS
 
-The browser interface is the recommended local application. An optional native Cocoa
-window is also available. Both accept a trained checkpoint. On Apple Silicon, PyTorch
-uses MPS when supported by the installed build; otherwise it uses the CPU. Intel Macs
-use the CPU. First-time training downloads pretrained model weights and requires an
-internet connection.
+The full SatScene Studio can run in a browser or inside a native macOS desktop window.
+The native Studio launcher embeds the existing FastAPI interface in the macOS WebKit
+view, so Dashboard, Model Lab, Analysis, Detection, and the Satellite Imagery Analyst
+open in one desktop window without launching Safari or Chrome. The separate
+`satscene.desktop` command remains a compact native Cocoa image-classification tool.
+On Apple Silicon, PyTorch can use MPS and the optional local Qwen model runs through
+MLX. Intel Macs use CPU inference. First-time model downloads require internet access.
 
 ## 1. Install Python and project dependencies
 
@@ -15,11 +17,12 @@ python3.11 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
-python -m pip install -e .
+python -m pip install -e '.[studio,studio-macos,workbench,detection,local-ai]'
 ```
 
-Keep the `.venv` environment active when running SatScene. The native desktop app also
-needs the PyObjC dependency included in `requirements.txt`.
+Keep the `.venv` environment active when running SatScene. The `studio-macos` extra
+installs pywebview and its macOS WebKit integration. The `local-ai` extra installs
+MLX / MLX-VLM on supported Apple Silicon environments.
 
 ## 2. Download the dataset
 
@@ -102,6 +105,40 @@ python -m satscene.desktop --config configs/comparison/convnextv2_tiny.yaml \
 Change the checkpoint path to use either of the other comparison models. The desktop
 app accepts an image by file picker or drag and drop. Both interfaces load model
 architecture and image size from checkpoint metadata.
+
+### Full interactive Studio in a native macOS window
+
+To open the complete SatScene Studio as a Mac desktop application window, run from
+the repository root with the project virtual environment active:
+
+```bash
+satscene-studio-desktop
+```
+
+The same launcher is available as a Python module:
+
+```bash
+python -m satscene.studio_desktop
+```
+
+The native window embeds Studio's existing frontend using macOS WebKit. It includes
+the Dashboard, Model Lab, Analysis / AOI mapping, date comparison, Detection,
+Satellite Imagery Analyst, and Agent Context workspaces. The FastAPI backend runs
+locally in the same process environment and binds only to `127.0.0.1`; by default it
+chooses an available port and shuts down when the desktop window closes. Nothing is
+published to the network and no external browser window is opened.
+
+Optional controls:
+
+```bash
+satscene-studio-desktop --port 8000 --width 1500 --height 1000
+satscene-studio-desktop --debug
+```
+
+Use `--debug` only when inspecting the embedded WebKit view. The Studio desktop
+launcher is a native window shell around the existing web frontend, not a separately
+bundled `.app` installer. It must be launched with the repository's Python environment
+and local model assets available.
 
 To compare all three saved models on one uploaded image in the browser app, run:
 
