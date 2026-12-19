@@ -312,7 +312,7 @@ def test_chat_digest_embeds_class_mix():
     assert "class_mix" in system
 
 
-def test_vlm_stream_reports_progress_and_uses_short_answer_budget():
+def test_vlm_stream_reports_progress_and_includes_session_context():
     seen = {}
 
     def stream_fn(messages, max_tokens=None, images=None):
@@ -332,7 +332,12 @@ def test_vlm_stream_reports_progress_and_uses_short_answer_budget():
         "status", "trace", "status", "token", "token", "done"]
     assert events[0]["message"] == "Checking the current analysis…"
     assert events[-1]["answer"] == "A concise answer."
-    assert seen["max_tokens"] == CHAT_ANSWER_TOKENS == 160
+    assert seen["max_tokens"] == CHAT_ANSWER_TOKENS == 320
+    prompt = seen["messages"][-1]["content"]
+    assert "Current SatScene session context" in prompt
+    assert "not necessarily specific to the attached image" in prompt
+    assert '"tile_count": 4' in prompt
+    assert '"model_name": "tinynet"' in prompt
 
 
 @pytest.mark.parametrize(
