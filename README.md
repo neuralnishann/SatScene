@@ -1330,11 +1330,17 @@ is a distinct UI over the same prediction and geospatial services; its optional
 Install the optional application dependencies before launching locally:
 
 ```bash
-python -m pip install -e '.[studio,workbench,detection]'
+python -m pip install -e '.[studio,studio-macos,workbench,detection]'
+# Optional local Qwen / MLX assistant on Apple Silicon:
+python -m pip install -e '.[local-ai]'
 ```
 
 ```bash
-# Native Studio (recommended on Apple Silicon for local Qwen/MLX chat)
+# Native macOS Studio desktop window (no Safari / Chrome window)
+.venv/bin/satscene-studio-desktop
+# or: .venv/bin/python -m satscene.studio_desktop
+
+# Studio in an external browser, if preferred
 .venv/bin/python -m uvicorn satscene.webserver:app --host 127.0.0.1 --port 8000
 # Open http://127.0.0.1:8000
 
