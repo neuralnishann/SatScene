@@ -127,7 +127,12 @@ Classifier checkpoints in runs/
          detection, dashboard, chat, GeoJSON, DuckDB sessions/reviews
 
 Optional assistant: local Qwen2.5-VL-7B via MLX on Apple Silicon
-  → bounded analysis-tool calls and/or visual chat → advisory narrative
+  → ChatIntentAgent routes each question without a model call
+  → ChatEvidenceAgent fetches at most two targeted local observations
+  → ChatClassificationAgent runs the selected scene checkpoint on an attached
+    image only when the analyst explicitly requests a classification
+  → QwenResponseAgent makes one grounded streaming answer call
+  → short history and output budgets keep ordinary questions responsive
 
 Deployment: Docker Compose serves the CPU Studio API on port 8000;
   bind-mounted data/ and runs/ keep inputs, checkpoints, and outputs on the host.
@@ -1152,7 +1157,11 @@ recorded run recipes and histories, per-class validation/test performance, class
 confusions, dataset audits, run comparisons, and saved project sessions. Tool calls
 are shown in the conversation trace so an analyst can see which project data informed
 an answer. The optional local Qwen vision model can additionally discuss an attached
-image or selected AOI tile; its visual interpretation is advisory.
+image or selected AOI tile; its visual interpretation is advisory. Chat can also run
+the selected scene checkpoint on an attached image when asked, then compare that
+prediction and its top alternatives with visible evidence. Spatial answers include
+the source CRS, extent, pixel size, tile dimensions, and overlap when available;
+tile-count shares are explicitly kept separate from land-area estimates.
 
 Studio keeps temporary outputs under `runs/studio/`. On startup and after
 generated outputs are created, it retains the newest three AOI result sets and
