@@ -134,22 +134,12 @@ createApp({
       detectResult: null,
       messages: [],
       chatChips: [
-<<<<<<< HEAD
         { label: "Describe image", q: "Describe the main scene and visible land-cover features in the attached image." },
         { label: "Explain prediction", q: "Explain the scene-classifier prediction for this image using visible evidence and the supplied model scores." },
         { label: "Review YOLO", q: "Compare the YOLO candidate regions and predicted labels with what is visibly present. Explain mismatches and uncertainty." },
         { label: "Land-use mix", q: "Describe the primary and secondary land-use or land-cover features visible in this image." },
         { label: "AOI overview", q: "Summarize the current AOI results, class mix, confidence and tiles that need review." },
         { label: "Model performance", q: "Explain the selected model's recorded per-class performance and its limitations." },
-=======
-        { label: "What area, CRS, and tile grid are in this result?", q: "Give me a geospatial overview of this classification: location, CRS, extent, tile size, stride, class counts, and uncertainty." },
-        { label: "Which tiles should I review first?", q: "Which tile predictions should I verify first? Include top alternatives and coordinates in their CRS." },
-        { label: "What do these scene classes mean?", q: "What do the scene class labels in this result mean? Distinguish label definitions from verified observations." },
-        { label: "Are class counts the same as land area?", q: "Are these class shares land-area percentages? Explain tile overlap and what the classified map represents." },
-        { label: "How should I read confidence scores?", q: "Explain the confidence scores and identify the lowest-confidence examples." },
-        { label: "What class does the model assign to this image?", requiresImage: true, q: "Classify the attached image with the selected scene checkpoint. Report its predicted scene class, confidence score, and strongest alternatives, then compare the result with visible evidence." },
-        { label: "What changed between these dates?", q: "Explain what changed between the analyzed dates and what cannot be inferred from tile labels." },
->>>>>>> 564c1c8 (PresentationUp)
       ],
       chatInput: "",
       chatBusy: false,
