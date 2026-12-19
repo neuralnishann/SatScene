@@ -134,12 +134,12 @@ createApp({
       detectResult: null,
       messages: [],
       chatChips: [
-        { label: "Full overview", q: "Give me a full overview" },
-        { label: "Verify tiles", q: "Which tiles should I verify and why?" },
-        { label: "Model recipe", q: "How was this model trained?" },
-        { label: "Per-class F1", q: "Show per-class performance" },
-        { label: "Explain change", q: "Explain what changed between the satellite dates and the main caveats." },
-        { label: "Coastal screen", q: "Run a coastal and hydrographic monitoring screen on this AOI." },
+        { label: "Describe image", q: "Describe the main scene and visible land-cover features in the attached image." },
+        { label: "Explain prediction", q: "Explain the scene-classifier prediction for this image using visible evidence and the supplied model scores." },
+        { label: "Review YOLO", q: "Compare the YOLO candidate regions and predicted labels with what is visibly present. Explain mismatches and uncertainty." },
+        { label: "Land-use mix", q: "Describe the primary and secondary land-use or land-cover features visible in this image." },
+        { label: "AOI overview", q: "Summarize the current AOI results, class mix, confidence and tiles that need review." },
+        { label: "Model performance", q: "Explain the selected model's recorded per-class performance and its limitations." },
       ],
       chatInput: "",
       chatBusy: false,
@@ -1022,10 +1022,22 @@ createApp({
       if (!this.detectResult) return;
       const counts = this.detectionClassCounts
         .map(entry => `${entry.name}: ${entry.count}`).join(", ") || "no regions detected";
-      const prompt = `Review this satellite image visually. The scene detector recorded `
-        + `${this.detectResult.count} candidate regions (${counts}). Describe what is visible `
-        + `and whether the broad scene labels seem plausible. Treat detector counts as model `
-        + `predictions, not a verified inventory of physical objects. Do not invent segmentation masks.`;
+      const regions = (this.detectResult.detections || []).slice(0, 10).map((detection, index) => {
+        const score = Number.isFinite(Number(detection.confidence))
+          ? `${(Number(detection.confidence) * 100).toFixed(1)}%` : "not supplied";
+        const box = detection.box
+          ? `; pixel box x=${detection.box.x}, y=${detection.box.y}, w=${detection.box.w}, h=${detection.box.h}`
+          : "";
+        return `${index + 1}. ${detection.class} (${score})${box}`;
+      }).join("\n");
+      const prompt = [
+        "Analyze the attached satellite image and review the detector output.",
+        `Detector model: ${this.detectResult.model || "not supplied"}.`,
+        `Candidate regions: ${this.detectResult.count}; class counts: ${counts}.`,
+        regions ? `Highest-confidence candidate regions:\n${regions}` : "No candidate regions were returned.",
+        "The detector outputs are model-proposed regions and predicted dataset labels, not a verified inventory of physical objects.",
+        "Compare the candidate regions with visible image evidence. Do not invent objects, segmentation masks, or measurements. Explain uncertainty and any mismatch.",
+      ].join("\n");
       this.view = "chat";
       this.send(
         prompt, null, this.detectResult.image_ref, "main",
@@ -1035,7 +1047,18 @@ createApp({
     askAboutItem(item) {
       this.view = "chat";
       const name = item.image || item.predicted_class || "this image";
-      const question = `Look at this satellite image and assess the classification${item.predicted_class ? ` (${item.predicted_class})` : ""}. Describe visible land cover and structures.`;
+      const confidence = Number.isFinite(Number(item.confidence))
+        ? `${(Number(item.confidence) * 100).toFixed(1)}%` : "not supplied";
+      const topK = Array.isArray(item.top_k) ? item.top_k.slice(0, 3).map(([label, score]) =>
+        `${label}: ${(Number(score) * 100).toFixed(1)}%`).join(", ") : "not supplied";
+      const question = [
+        "Inspect the attached satellite image and assess the scene-classification result.",
+        `Predicted class: ${item.predicted_class || "not supplied"}.`,
+        `Classifier: ${item.model_name || item.model || "not supplied"}.`,
+        `Top calibrated class scores: ${topK}.`,
+        `Predicted-class confidence: ${confidence}; low-confidence review flag: ${item.low_confidence ? "yes" : "no"}.`,
+        "Explain which visible features support or contradict the prediction. Treat all scores as model outputs, not ground truth.",
+      ].join("\n");
       this.send(question, null, item.image_ref || "", "main", name, item.url || "");
     },
     async send(text, imageFile = null, imageRef = "", target = "main",
