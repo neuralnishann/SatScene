@@ -63,3 +63,4 @@ dist/
 /presentation/*
 !/presentation/*.tex
 !/presentation/*.pdf
+/presentation/ai_declaration.tex
