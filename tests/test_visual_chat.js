@@ -3,8 +3,12 @@ let options;
 globalThis.Vue = {
   createApp(value) { options = value; return { mount() {} }; },
   nextTick(callback) { if (callback) callback(); return Promise.resolve(); },
+  reactive: value => value,
 };
-globalThis.document = { visibilityState: "visible", getElementById() { return null; } };
+globalThis.document = {
+  visibilityState: "visible", getElementById() { return null; },
+  documentElement: { dataset: {}, style: {} },
+};
 globalThis.requestAnimationFrame = callback => callback();
 globalThis.URL = { createObjectURL: file => `blob:${file.name}`, revokeObjectURL() {} };
 globalThis.AbortController = class { constructor() { this.signal = {}; } abort() {} };
@@ -42,8 +46,10 @@ globalThis.fetch = async (url, request) => {
     events.push({ type: "done", summary: { accuracy: 1 }, csv_url: "" });
   } else {
     if (ref) events.push({ type: "image", image_ref: ref });
+    const agent = { id: form.agent === "auto" ? "vision" : form.agent, auto: form.agent === "auto" };
+    events.push({ type: "agent", agent });
     events.push(modelError ? { type: "error", error: "Model unavailable" }
-      : { type: "done", answer: "Observation", trace: [] });
+      : { type: "done", answer: "Observation", trace: [], agent });
   }
   let delivered = false;
   let gate = Promise.resolve();
@@ -77,6 +83,8 @@ async function run() {
   app.setChatImage(file);
   await app.send("Describe this image");
   assert(requests[0].image === file, "first turn must upload the selected image");
+  assert(requests[0].agent === "auto", "the main composer must send its agent choice");
+  assert(app.messages[1].agent?.id === "vision", "the answer must record which agent replied");
   assert(app.activeChatImage?.ref === "upload:stored.jpg", "retain the returned reference");
   await app.send("What else is visible?", null, "", "fab");
   assert(requests[1].image_ref === "upload:stored.jpg" && !requests[1].image,
@@ -90,7 +98,11 @@ async function run() {
   assert(app.imageUrlForRef("dataset:test:a:b.jpg").includes("a%3Ab.jpg"),
     "dataset image references must preserve colons in filenames");
   app.clearActiveChatImage();
+  app.chatAgent = "assistant";
   await app.send("General question");
+  assert(requests[3].agent === "assistant", "a pinned agent must be sent with the message");
+  assert(app.messages.at(-1).agent?.id === "assistant", "the pinned agent must be shown");
+  app.chatAgent = "auto";
   assert(!requests[3].image && !requests[3].image_ref, "removing context must stop sending it");
   app.clearChat();
   assert(!app.activeChatImage, "new chat must clear image context");
@@ -103,13 +115,15 @@ async function run() {
   assert(!app.activeChatImage, "a late response must not restore cleared image context");
   const chartRenders = [];
   app.renderLiveCharts = () => chartRenders.push("live");
-  app.renderEvalChart = () => chartRenders.push("eval");
+  app.renderEvalCharts = () => chartRenders.push("eval");
   app.evalSplit = "valid";
   await app.runEval();
   assert(app.liveItems[0].image_ref === "dataset:valid:example.jpg",
     "evaluation results must reference their actual dataset split");
-  assert(chartRenders.join(",") === "live,eval",
-    "evaluation completion must render both charts after their canvases are mounted");
+  // The live gallery chart is only mounted for live results, so evaluation
+  // redraws just the evaluation charts, once, after their canvases mount.
+  assert(chartRenders.join(",") === "eval",
+    "evaluation completion must render the evaluation charts exactly once");
   app.aoiSessionId = 42;
   app.selectedAoiTile = { col: 3, row: 4, predicted_class: "Forest", confidence: 0.9 };
   app.activeChatImage = { ref: "upload:old.jpg" };

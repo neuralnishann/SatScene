@@ -32,6 +32,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Iterator, Literal
 
+import numpy as np
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -467,6 +468,7 @@ def _remember_batch(batch_id: str, run_name: str, model_name: str,
     """
     _cache.pop("active_change", None)
     if not batch_id:
+        _cache.pop("active_area", None)
         _cache["active_session"] = _session_summary(
             run_name, model_name, rows, label)
         return
@@ -474,6 +476,7 @@ def _remember_batch(batch_id: str, run_name: str, model_name: str,
     if batch_id not in batches and len(batches) >= 4:
         batches.pop(next(iter(batches)))  # bound memory: oldest batch first
     batches[batch_id] = batches.get(batch_id, []) + rows
+    _cache.pop("active_area", None)
     _cache["active_session"] = _session_summary(
         run_name, model_name, batches[batch_id], f"live classification ({label})")
 
@@ -648,6 +651,7 @@ def api_eval_stream(
                     row["split"] = split
                     rows.append(row)
                     items.append({**row, "correct": report["predicted_class"] == truth})
+                _cache.pop("active_area", None)
                 _cache["active_session"] = _session_summary(
                     run_name, model_name, rows, label)
                 yield f"data: {json.dumps({'type': 'batch', 'items': items, 'done': len(rows)}, ensure_ascii=False)}\n\n"
@@ -766,6 +770,110 @@ def _prune_aoi_outputs(keep: int, protect: Path) -> None:
     prune_studio(WORK_DIR, keep_aoi=keep, protect=[protect])
 
 
+def _artifact_url(path: str | Path) -> str:
+    relative = Path(path).resolve().relative_to(WORK_DIR.resolve()).as_posix()
+    return "/api/artifact?path=" + urllib.parse.quote(relative)
+
+
+def _tile_bounds_wgs84(raster_path: Path, tile_rows: list[dict[str, Any]]) -> None:
+    """Add a WGS84 ``bbox`` [west, south, east, north] to every tile row."""
+    import rasterio
+    from rasterio.warp import transform_bounds
+
+    with rasterio.open(raster_path) as source:
+        transform, crs = source.transform, source.crs
+    geographic = crs is not None and crs.to_epsg() == 4326
+    for row in tile_rows:
+        west, north = transform @ (row["col"], row["row"])
+        east, south = transform @ (row["col"] + row["width"], row["row"] + row["height"])
+        bounds = (min(west, east), min(south, north), max(west, east), max(south, north))
+        if not geographic and crs is not None:
+            bounds = transform_bounds(crs, "EPSG:4326", *bounds)
+        row["bbox"] = [round(float(v), 7) for v in bounds]
+
+
+def _classify_aoi(raster_path: Path, run_name: str, predictor: ScenePredictor,
+                  aoi_id: str, tile_size: int, stride: int,
+                  location_name: str | None,
+                  provenance: dict[str, Any]) -> dict[str, Any]:
+    """Classify an AOI raster, write its products and make it the active session."""
+    import rasterio
+    from rasterio.errors import RasterioError
+    from satscene.geo import GeoEngineError, classify_raster, render_preview_png
+
+    try:
+        with rasterio.open(raster_path) as source:
+            if source.crs is None:
+                raise HTTPException(
+                    422, "The AOI GeoTIFF has no CRS; upload a georeferenced raster.")
+            if source.count < 3:
+                raise HTTPException(
+                    422, f"The AOI GeoTIFF needs at least 3 bands; found {source.count}.")
+    except RasterioError as error:
+        raise HTTPException(422, f"Could not read the AOI GeoTIFF: {error}") from error
+
+    output_dir = WORK_DIR / "tiles" / aoi_id
+    try:
+        summary = classify_raster(
+            raster_path, predictor, tile_size=tile_size, stride=stride,
+            output_dir=output_dir,
+        )
+    except GeoEngineError as error:
+        raise HTTPException(422, str(error)) from error
+    # the dashboard's session history shows which model produced each AOI
+    summary["run"] = run_name
+    summary["model_name"] = predictor.record["model_name"]
+    summary["location"] = location_name
+    summary["low_confidence_threshold"] = predictor.low_confidence
+    summary["provenance"] = {
+        key: provenance[key]
+        for key in ("source", "attribution", "synthetic", "tiles_fetched",
+                    "tiles_failed", "bounds")
+        if key in provenance
+    }
+    preview = output_dir / "preview.png"
+    render_preview_png(summary, preview)
+    from satscene.advisor import build_aoi_briefing
+    from satscene.report import render_brief
+
+    briefing = build_aoi_briefing(summary)
+    briefing_path = output_dir / "aoi_briefing.html"
+    briefing_path.write_text(
+        render_brief(
+            summary, preview_png=preview,
+            threshold=predictor.low_confidence,
+        ),
+        encoding="utf-8",
+    )
+    summary["outputs"]["briefing_html"] = str(briefing_path)
+    session_id = _db().save_session(summary)
+    # the agent now answers about this area of interest
+    _cache["active_session"] = summary
+    _cache.pop("active_change", None)
+    _cache.pop("active_area", None)
+    _prune_aoi_outputs(keep=STUDIO_KEEP_AOI_RUNS, protect=output_dir)
+
+    url = _artifact_url
+    _tile_bounds_wgs84(raster_path, summary["tile_rows"])
+    outputs = summary["outputs"]
+    return {
+        "session_id": session_id,
+        "run": run_name,
+        "summary": {key: summary[key] for key in (
+            "raster", "crs", "width", "height", "tiles", "tile_size",
+            "stride", "bounds", "resolution", "per_class", "class_names", "location")},
+        "briefing": briefing,
+        "provenance": provenance,
+        "preview_url": url(preview),
+        "downloads": {"source_geotiff": url(raster_path),
+                      "classes": url(outputs["classes"]),
+                      "confidence": url(outputs["confidence"]),
+                      "tiles_csv": url(outputs["tiles_csv"]),
+                      "briefing_html": url(briefing_path)},
+        "tile_rows": summary["tile_rows"],
+    }
+
+
 @app.post("/api/analyze_aoi")
 def api_analyze_aoi(
     raster: UploadFile | None = File(None),
@@ -848,82 +956,8 @@ def api_analyze_aoi(
         raster_path = _save_upload(raster, ".tif")
         provenance = {"source": "upload", "attribution": None}
 
-    import rasterio
-    from rasterio.errors import RasterioError
-    from satscene.geo import GeoEngineError, classify_raster, render_preview_png
-
-    try:
-        with rasterio.open(raster_path) as source:
-            if source.crs is None:
-                raise HTTPException(
-                    422, "The AOI GeoTIFF has no CRS; upload a georeferenced raster.")
-            if source.count < 3:
-                raise HTTPException(
-                    422, f"The AOI GeoTIFF needs at least 3 bands; found {source.count}.")
-    except RasterioError as error:
-        raise HTTPException(422, f"Could not read the AOI GeoTIFF: {error}") from error
-
-    output_dir = WORK_DIR / "tiles" / aoi_id
-    try:
-        summary = classify_raster(
-            raster_path, predictor, tile_size=tile_size, stride=stride,
-            output_dir=output_dir,
-        )
-    except GeoEngineError as error:
-        raise HTTPException(422, str(error)) from error
-    # the dashboard's session history shows which model produced each AOI
-    summary["run"] = run_name
-    summary["model_name"] = predictor.record["model_name"]
-    summary["location"] = location_name
-    summary["low_confidence_threshold"] = predictor.low_confidence
-    summary["provenance"] = {
-        key: provenance[key]
-        for key in ("source", "attribution", "synthetic", "tiles_fetched",
-                    "tiles_failed", "bounds")
-        if key in provenance
-    }
-    preview = output_dir / "preview.png"
-    render_preview_png(summary, preview)
-    from satscene.advisor import build_aoi_briefing
-    from satscene.report import render_brief
-
-    briefing = build_aoi_briefing(summary)
-    briefing_path = output_dir / "aoi_briefing.html"
-    briefing_path.write_text(
-        render_brief(
-            summary, preview_png=preview,
-            threshold=predictor.low_confidence,
-        ),
-        encoding="utf-8",
-    )
-    summary["outputs"]["briefing_html"] = str(briefing_path)
-    session_id = _db().save_session(summary)
-    # the agent now answers about this area of interest
-    _cache["active_session"] = summary
-    _cache.pop("active_change", None)
-    _prune_aoi_outputs(keep=STUDIO_KEEP_AOI_RUNS, protect=output_dir)
-
-    def url(path: str | Path) -> str:
-        relative = Path(path).resolve().relative_to(WORK_DIR.resolve()).as_posix()
-        return "/api/artifact?path=" + urllib.parse.quote(relative)
-
-    outputs = summary["outputs"]
-    return {
-        "session_id": session_id,
-        "run": run_name,
-        "summary": {key: summary[key] for key in (
-            "raster", "crs", "width", "height", "tiles", "tile_size",
-            "stride", "bounds", "resolution", "per_class", "class_names", "location")},
-        "briefing": briefing,
-        "provenance": provenance,
-        "preview_url": url(preview),
-        "downloads": {"source_geotiff": url(raster_path),
-                      "classes": url(outputs["classes"]),
-                      "confidence": url(outputs["confidence"]),
-                      "tiles_csv": url(outputs["tiles_csv"]),
-                      "briefing_html": url(briefing_path)},
-        "tile_rows": summary["tile_rows"],
-    }
+    return _classify_aoi(raster_path, run_name, predictor, aoi_id, tile_size,
+                         stride, location_name, provenance)
 
 
 _DEMO_SCENARIO_LABELS = {
@@ -1097,6 +1131,7 @@ def api_compare_aoi(
                       "comparison": comparison, "run": run_name,
                       "model_name": predictor.record["model_name"]}
     session_id = _db().save_session(review_summary)
+    _cache.pop("active_area", None)
     _cache["active_session"] = review_summary
     _cache["active_change"] = comparison
     return {
@@ -1177,6 +1212,10 @@ def _toolkit(runner: Any, summary: dict[str, Any] | None = None,
         project_path=str(ROOT / "runs" / "workbench" / "workbench.satproj"),
         vision_fn=_vision_fn(runner) if runner.model_type == "vlm" else None,
         image_classifier_fn=image_classifier_fn,
+        area=_cache.get("active_area") if summary is None else None,
+        geodata=_cache.get("active_geodata"),
+        context_image=_cache.get("area_preview") if summary is None else None,
+        change_image=_cache.get("change_composite") if summary is None else None,
     )
 
 
@@ -1264,10 +1303,13 @@ def api_chat_stream(
     image: UploadFile | None = File(None),
     image_ref: str = Form(""),
     session_id: int | None = Form(None),
+    agent: str = Form("auto"),
 ) -> StreamingResponse:
     """Real-time agent chat: the answer streams as the model generates it.
 
-    Server-Sent Events (``data:`` JSON lines): ``image`` with a reusable
+    Server-Sent Events (``data:`` JSON lines): ``agent`` naming the agent
+    that answers (``agent`` form field: ``auto`` or an id from
+    ``/api/agents``), ``image`` with a reusable
     image reference when attached, ``trace`` once the lookup tools have run,
     ``token`` per generated chunk, then ``done`` with the
     complete answer — or ``error``. An attached image is looked at in the
@@ -1309,7 +1351,8 @@ def api_chat_stream(
             )
             session.messages.extend(turns)
             events = session.send_stream(
-                message, images=[str(image_path)] if image_path else None)
+                message, images=[str(image_path)] if image_path else None,
+                agent=agent)
             for event in events:
                 if event["type"] == "done":
                     active = active if active is not None else _active_session_summary()
@@ -1475,6 +1518,7 @@ def api_chat(
     max_steps: int = Form(4),
     image: UploadFile | None = File(None),
     image_ref: str = Form(""),
+    agent: str = Form("auto"),
 ) -> dict[str, Any]:
     """Agent chat in one response (the UI uses the streaming route)."""
     run_name = _resolve_run(run)
@@ -1484,9 +1528,19 @@ def api_chat(
     session.messages.extend(_chat_history(history))
     image_path = _chat_image_path(image, image_ref)
     outcome = session.send(message, max_steps=max_steps,
-                           images=[str(image_path)] if image_path else None)
+                           images=[str(image_path)] if image_path else None,
+                           agent=agent)
     return {"answer": outcome["answer"], "trace": outcome["trace"],
+            "agent": outcome["agent"],
             "multimodal": runner.model_type == "vlm"}
+
+
+@app.get("/api/agents")
+def api_agents() -> dict[str, Any]:
+    """The agent roles the local model can take, for the chat UI."""
+    from satscene.agents import agent_directory
+
+    return {"auto": True, "agents": agent_directory()}
 
 
 @app.post("/api/vqa")
@@ -1606,9 +1660,491 @@ def _resolve_run(reference: str) -> str:
 
 
 # ---------------------------------------------------------------- frontend
+# ------------------------------------------------------ map areas & geodata
+AREA_MAX_KM2 = 2500.0
+_OBJECT_FETCH_MAX_TILES = 256
+
+
+def _object_counter():
+    if "object_counter" not in _cache:
+        from satscene.areaintel import ObjectCounter
+
+        _cache["object_counter"] = ObjectCounter()
+    return _cache["object_counter"]
+
+
+def _check_bbox(west: float, south: float, east: float, north: float) -> dict[str, Any]:
+    from satscene.geodata import bbox_measures
+
+    if not (-180 <= west < east <= 180 and -85 <= south < north <= 85):
+        raise HTTPException(422, "Draw a valid area: west < east, south < north, "
+                                 "within ±180° longitude and ±85° latitude.")
+    measures = bbox_measures(west, south, east, north)
+    if measures["area_km2"] > AREA_MAX_KM2:
+        raise HTTPException(422, f"The selected area is {measures['area_km2']:,.0f} km²; "
+                                 f"draw an area under {AREA_MAX_KM2:,.0f} km².")
+    if measures["area_km2"] < 0.005:
+        raise HTTPException(422, "The selected area is too small; draw at least ~70 × 70 m.")
+    return measures
+
+
+def _imagery_for(release: str) -> dict[str, Any]:
+    """Tile template and labels for 'latest' or a Wayback release id."""
+    if not release or release == "latest":
+        return {"tile_url": None, "source": "esri_world_imagery", "release": None,
+                "label": "Esri World Imagery (current)"}
+    from satscene.areaintel import wayback_release
+
+    try:
+        item = wayback_release(release)
+    except KeyError as error:
+        raise HTTPException(422, str(error)) from error
+    except Exception as error:
+        raise HTTPException(502, "The Esri Wayback catalogue is unreachable.") from error
+    return {"tile_url": item["tile_url"], "source": f"esri_wayback_{item['id']}",
+            "release": item, "label": item["label"], "date": item["date"]}
+
+
+def _fetch_area(bbox: tuple[float, float, float, float], imagery: dict[str, Any],
+                destination: Path, zoom: int | None = None, max_tiles: int = 64,
+                max_side: int = 2048) -> dict[str, Any]:
+    from satscene.geo import GeoEngineError, fetch_aoi_raster, zoom_for_bbox
+
+    zoom = zoom or min(18, zoom_for_bbox(*bbox, max_tiles))
+    try:
+        return fetch_aoi_raster(
+            *bbox, destination, zoom=zoom, max_tiles=max_tiles, clip=True,
+            max_side=max_side, tile_url=imagery["tile_url"],
+            attribution=("Imagery © Esri World Imagery Wayback" if imagery["tile_url"] else None),
+            timeout=12)
+    except GeoEngineError as error:
+        raise HTTPException(502, str(error)) from error
+
+
+def _count_objects(bbox, imagery, base_raster: Path, measures: dict[str, Any],
+                   work: Path, label: str = "objects",
+                   base_fetch: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Object detection at the sharpest zoom the tile budget allows.
+
+    Vehicles need sub-metre imagery, so unless the classification mosaic is
+    already that sharp, the area is re-fetched at up to zoom 19 within
+    ``_OBJECT_FETCH_MAX_TILES`` tiles.
+    """
+    from satscene.areaintel import OBJECT_MAX_GSD_M
+    from satscene.geo import _tile_xy_from_bbox
+
+    try:
+        counter = _object_counter()
+    except (FileNotFoundError, ImportError, RuntimeError) as error:
+        return {"error": str(error), "count": 0, "class_counts": {}}
+    raster, native = base_raster, (base_fetch or {}).get("native_gsd_m")
+    base_zoom = (base_fetch or {}).get("zoom", 0)
+    zoom = 19
+    while zoom > base_zoom:
+        xs, ys = _tile_xy_from_bbox(*bbox, zoom)
+        if (xs.stop - xs.start + 1) * (ys.stop - ys.start + 1) <= _OBJECT_FETCH_MAX_TILES:
+            break
+        zoom -= 1
+    if zoom > base_zoom:
+        detail = _fetch_area(bbox, imagery, work / f"{label}_detail.tif", zoom=zoom,
+                             max_tiles=_OBJECT_FETCH_MAX_TILES, max_side=8192)
+        if detail.get("tiles_failed", 0) <= detail.get("tiles_fetched", 0):
+            raster, native = Path(detail["path"]), detail.get("native_gsd_m")
+    result = counter.detect_raster(raster, area_km2=measures["area_km2"])
+    if native:
+        result["gsd_m"] = native
+        result["reliable_resolution"] = native <= OBJECT_MAX_GSD_M
+        result["resolution_note"] = None if result["reliable_resolution"] else (
+            f"Imagery is {native:.1f} m/pixel; vehicles and small objects need "
+            f"≤{OBJECT_MAX_GSD_M} m. Draw a smaller area so it is fetched at a higher zoom.")
+    result["zoom_source"] = raster.name
+    return result
+
+
+def _area_preview(raster_path: Path, destination: Path, max_side: int = 768) -> Path:
+    import rasterio
+    from PIL import Image
+
+    with rasterio.open(raster_path) as source:
+        rgb = np.transpose(source.read([1, 2, 3]), (1, 2, 0))
+    image = Image.fromarray(rgb.astype("uint8"))
+    image.thumbnail((max_side, max_side))
+    image.save(destination, "JPEG", quality=88)
+    return destination
+
+
+def _area_png(raster_path: Path, destination: Path) -> Path:
+    import rasterio
+    from PIL import Image
+
+    with rasterio.open(raster_path) as source:
+        rgb = np.transpose(source.read([1, 2, 3]), (1, 2, 0)).astype("uint8")
+    Image.fromarray(rgb).save(destination, "PNG", optimize=False)
+    return destination
+
+
+@app.get("/api/wayback/releases")
+def api_wayback_releases() -> dict[str, Any]:
+    from satscene.areaintel import wayback_releases
+
+    try:
+        releases = wayback_releases()
+    except Exception as error:
+        raise HTTPException(502, "The Esri Wayback catalogue is unreachable; check the "
+                                 "internet connection.") from error
+    return {"releases": [{k: r[k] for k in ("id", "date", "label", "tile_url")}
+                         for r in releases],
+            "attribution": "Esri World Imagery Wayback"}
+
+
+@app.post("/api/area/analyze")
+def api_area_analyze(
+    west: float = Form(...), south: float = Form(...),
+    east: float = Form(...), north: float = Form(...),
+    run: str = Form("auto"), tile_size: int = Form(224), stride: int = Form(224),
+    release: str = Form("latest"), count_objects: bool = Form(True),
+    location: str | None = Form(None),
+) -> dict[str, Any]:
+    """Classify, describe, geocode, count objects and flag a drawn map area."""
+    from satscene import areaintel
+
+    if not 32 <= tile_size <= 512 or not 1 <= stride <= tile_size:
+        raise HTTPException(422, "Tile size must be 32–512 and stride no larger than it.")
+    bbox = (float(west), float(south), float(east), float(north))
+    measures = _check_bbox(*bbox)
+    imagery = _imagery_for(release)
+    run_name = _resolve_run(run)
+    predictor = _predictor(run_name)
+    aoi_id = f"area_{uuid.uuid4().hex}"
+    work = WORK_DIR / "aoi" / aoi_id
+    provenance = _fetch_area(bbox, imagery, work / "source.tif")
+    center_lon, center_lat = measures["centroid"]
+    place = areaintel.reverse_geocode(center_lat, center_lon)
+    location_name = (location or "").strip() or (place or {}).get("name") \
+        or f"{center_lat:.5f}, {center_lon:.5f}"
+    provenance["location"] = location_name
+    result = _classify_aoi(Path(provenance["path"]), run_name, predictor, aoi_id,
+                           tile_size, stride, location_name, provenance)
+    summary = _cache["active_session"]
+    capture = None
+    if imagery.get("release"):
+        capture = areaintel.capture_metadata(imagery["release"], center_lon, center_lat,
+                                             provenance["zoom"])
+    objects = (_count_objects(bbox, imagery, Path(provenance["path"]), measures, work,
+                              base_fetch=provenance)
+               if count_objects else None)
+    profile = areaintel.land_cover_profile(summary["per_class"], summary["tiles"])
+    flags = areaintel.area_flags(summary, objects=objects if objects and not objects.get("error") else None,
+                                 area_km2=measures["area_km2"])
+    area = {
+        "id": aoi_id, "bbox": list(bbox), "measures": measures, "place": place,
+        "profile": profile,
+        "description": areaintel.describe_area(profile, place, objects),
+        "objects": objects, "flags": flags,
+        "imagery": {"source": imagery["label"], "zoom": provenance["zoom"],
+                    "gsd_m": provenance.get("native_gsd_m"),
+                    "date": imagery.get("date"), "capture": capture,
+                    "attribution": provenance.get("attribution")},
+    }
+    preview = _area_preview(Path(provenance["path"]), work / "area_preview.jpg")
+    _cache["active_area"] = area
+    _cache["area_preview"] = str(preview)
+    _cache.pop("change_composite", None)
+    summary["area"] = {k: area[k] for k in ("bbox", "measures", "place", "description")}
+    public_objects = None
+    if objects:
+        public_objects = {k: v for k, v in objects.items()}
+    result["area"] = {**area, "objects": public_objects,
+                      "image_url": _artifact_url(_area_png(Path(provenance["path"]),
+                                                           work / "area.png"))}
+    return result
+
+
+def _transitions(before_summary: dict[str, Any], after_summary: dict[str, Any]):
+    before_tiles = {(int(r["col"]), int(r["row"])): r for r in before_summary["tile_rows"]}
+    transitions: dict[tuple[str, str], int] = {}
+    tile_rows = []
+    for row in after_summary["tile_rows"]:
+        before = before_tiles.get((int(row["col"]), int(row["row"])))
+        if before is None:
+            continue
+        changed = before["predicted_class"] != row["predicted_class"]
+        tile_rows.append({**row, "before_class": before["predicted_class"],
+                          "before_confidence": before["confidence"],
+                          "before_low_confidence": bool(before.get("low_confidence")),
+                          "class_changed": changed})
+        if changed:
+            key = (before["predicted_class"], row["predicted_class"])
+            transitions[key] = transitions.get(key, 0) + 1
+    return tile_rows, [
+        {"before_class": a, "after_class": b, "tiles": n}
+        for (a, b), n in sorted(transitions.items(), key=lambda item: (-item[1], item[0]))]
+
+
+@app.post("/api/area/compare")
+def api_area_compare(
+    west: float = Form(...), south: float = Form(...),
+    east: float = Form(...), north: float = Form(...),
+    before_release: str = Form(...), after_release: str = Form("latest"),
+    run: str = Form("auto"), tile_size: int = Form(224), stride: int = Form(224),
+    count_objects: bool = Form(True),
+) -> dict[str, Any]:
+    """Two dates of one drawn area: classes, pixel change, objects and flags."""
+    from satscene import areaintel
+    from satscene.geo import change_delta, classify_arrays, classify_raster, zoom_for_bbox
+
+    if before_release == after_release:
+        raise HTTPException(422, "Choose two different imagery dates.")
+    if not 32 <= tile_size <= 512 or not 1 <= stride <= tile_size:
+        raise HTTPException(422, "Tile size must be 32–512 and stride no larger than it.")
+    bbox = (float(west), float(south), float(east), float(north))
+    measures = _check_bbox(*bbox)
+    before_img, after_img = _imagery_for(before_release), _imagery_for(after_release)
+    if before_img.get("date") and after_img.get("date") and before_img["date"] > after_img["date"]:
+        before_img, after_img = after_img, before_img
+    zoom = min(18, zoom_for_bbox(*bbox, 64))
+    compare_id = f"compare_{uuid.uuid4().hex}"
+    work = WORK_DIR / "aoi" / compare_id
+    before_fetch = _fetch_area(bbox, before_img, work / "before.tif", zoom=zoom)
+    after_fetch = _fetch_area(bbox, after_img, work / "after.tif", zoom=zoom)
+    before_path, after_path = Path(before_fetch["path"]), Path(after_fetch["path"])
+
+    run_name = _resolve_run(run)
+    predictor = _predictor(run_name)
+    before_summary = classify_raster(before_path, predictor, tile_size=tile_size, stride=stride)
+    after_summary = classify_raster(after_path, predictor, tile_size=tile_size, stride=stride)
+    tile_rows, transitions = _transitions(before_summary, after_summary)
+    _tile_bounds_wgs84(after_path, tile_rows)
+
+    def classify_crops(crops: list[Any]) -> list[dict[str, Any]]:
+        with _predictor_lock:
+            return classify_arrays(predictor, crops)
+
+    labels = tuple(f"{key.upper()} {img.get('date') or 'current'}"
+                   for key, img in (("before", before_img), ("after", after_img)))
+    pixel = areaintel.pixel_change(before_path, after_path, work / "change.png",
+                                   area_km2=measures["area_km2"], tile_rows=tile_rows,
+                                   tile_size=tile_size, regions_dir=work / "regions",
+                                   classify_fn=classify_crops, labels=labels)
+    # A class transition is confirmed only when both dates are classified
+    # confidently AND the tile's pixels actually changed; otherwise it is
+    # likely classifier instability between two renderings of the same place.
+    confirmed: dict[tuple[str, str], int] = {}
+    for row in tile_rows:
+        row["change_confirmed"] = bool(
+            row["class_changed"] and not row.get("low_confidence")
+            and not row.get("before_low_confidence")
+            and row.get("pixel_change_share", 0) >= 0.05)
+        if row["change_confirmed"]:
+            key = (row["before_class"], row["predicted_class"])
+            confirmed[key] = confirmed.get(key, 0) + 1
+    confirmed_transitions = [
+        {"before_class": a, "after_class": b, "tiles": n}
+        for (a, b), n in sorted(confirmed.items(), key=lambda item: (-item[1], item[0]))]
+    center_lon, center_lat = measures["centroid"]
+    dates = {}
+    for key, img in (("before", before_img), ("after", after_img)):
+        capture = (areaintel.capture_metadata(img["release"], center_lon, center_lat, zoom)
+                   if img.get("release") else None)
+        dates[key] = {"label": img["label"], "release_date": img.get("date"),
+                      "capture": capture}
+    objects_before = objects_after = None
+    if count_objects:
+        objects_before = _count_objects(bbox, before_img, before_path, measures, work,
+                                        "before", base_fetch=before_fetch)
+        objects_after = _count_objects(bbox, after_img, after_path, measures, work,
+                                       "after", base_fetch=after_fetch)
+    valid_objects = (objects_before and objects_after and not objects_before.get("error")
+                     and not objects_after.get("error"))
+    object_changes = areaintel.object_delta(objects_before, objects_after) if valid_objects else []
+    regions = pixel.get("regions") or []
+    if valid_objects:
+        areaintel.region_object_changes(regions, objects_before, objects_after)
+    for region in regions:
+        region["summary"] = areaintel.describe_region(region)
+        if region.get("thumbnail"):
+            region["thumbnail_url"] = _artifact_url(region["thumbnail"])
+    composite = next((r["composite"] for r in regions if r.get("composite")), None)
+    comparison = {
+        **change_delta(before_summary, after_summary),
+        "before_label": dates["before"]["label"], "after_label": dates["after"]["label"],
+        "crs": after_summary["crs"], "tile_changes": sum(t["tiles"] for t in transitions),
+        "tile_transitions": transitions,
+        "confirmed_tile_changes": sum(t["tiles"] for t in confirmed_transitions),
+        "confirmed_transitions": confirmed_transitions,
+        "transition_rule": "confirmed = both dates above the confidence threshold and "
+                           "at least 5% of the tile's pixels changed",
+    }
+    place = areaintel.reverse_geocode(center_lat, center_lon)
+    review_summary = {**after_summary, "tile_rows": tile_rows, "comparison": comparison,
+                      "run": run_name, "model_name": predictor.record["model_name"],
+                      "location": (place or {}).get("name") or "Selected area",
+                      "low_confidence_threshold": predictor.low_confidence}
+    flags = areaintel.area_flags(
+        review_summary, objects=objects_after if valid_objects else None,
+        change={"tile_transitions": confirmed_transitions}, pixel=pixel, object_changes=object_changes,
+        area_km2=measures["area_km2"])
+    profile = areaintel.land_cover_profile(after_summary["per_class"], after_summary["tiles"])
+    area = {"id": compare_id, "bbox": list(bbox), "measures": measures, "place": place,
+            "profile": profile,
+            "description": areaintel.describe_area(profile, place, objects_after if valid_objects else None),
+            "objects": objects_after, "objects_before": objects_before,
+            "object_changes": object_changes, "pixel_change": pixel, "flags": flags,
+            "dates": dates, "imagery": {"source": after_img["label"], "zoom": zoom}}
+    session_id = _db().save_session(review_summary)
+    _cache["active_session"] = review_summary
+    _cache["active_change"] = comparison
+    _cache["active_area"] = area
+    _cache["area_preview"] = str(_area_preview(after_path, work / "area_preview.jpg"))
+    if composite:
+        _cache["change_composite"] = composite
+    else:
+        _cache.pop("change_composite", None)
+    public_pixel = {**pixel, "regions": [
+        {k: v for k, v in region.items() if k not in ("thumbnail", "composite", "pixel_box")}
+        for region in regions]}
+    return {
+        "session_id": session_id, "run": run_name, "bbox": list(bbox), "measures": measures,
+        "place": place, "dates": dates, "comparison": comparison, "pixel_change": public_pixel,
+        "objects_before": objects_before, "objects_after": objects_after,
+        "object_changes": object_changes, "flags": flags, "tile_rows": tile_rows,
+        "before": {"per_class": before_summary["per_class"], "tiles": before_summary["tiles"]},
+        "after": {"per_class": after_summary["per_class"], "tiles": after_summary["tiles"],
+                  "class_names": after_summary["class_names"]},
+        "images": {"before": _artifact_url(_area_png(before_path, work / "before.png")),
+                   "after": _artifact_url(_area_png(after_path, work / "after.png")),
+                   "change": _artifact_url(work / "change.png"),
+                   "composite": _artifact_url(composite) if composite else None},
+    }
+
+
+@app.post("/api/geodata/inspect")
+def api_geodata_inspect(files: list[UploadFile] = File(...)) -> dict[str, Any]:
+    """Load GeoJSON, Shapefile parts/zip, KML, GPX, CSV points or a raster."""
+    from satscene.geodata import GeoDataError, inspect_files, overlay_geojson, raster_quicklook
+
+    if not files:
+        raise HTTPException(400, "Choose at least one file.")
+    folder = WORK_DIR / "geodata" / uuid.uuid4().hex
+    folder.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for upload in files[:12]:
+        name = Path(upload.filename or "upload").name
+        if name.startswith("._"):
+            continue
+        target = folder / name
+        with target.open("wb") as handle:
+            shutil.copyfileobj(upload.file, handle)
+        paths.append(target)
+    if not paths:
+        raise HTTPException(400, "No usable files were uploaded.")
+    try:
+        state = inspect_files(paths)
+    except GeoDataError as error:
+        raise HTTPException(422, str(error)) from error
+    response: dict[str, Any] = {"kind": state["kind"], "summary": state["summary"]}
+    if state["kind"] == "vector":
+        response["geojson"] = overlay_geojson(state["dataset"])
+    else:
+        try:
+            look = raster_quicklook(state["path"], folder / "quicklook.png")
+            response["overlay"] = {"url": _artifact_url(look["path"]),
+                                   "bounds": look["bounds_wgs84"]}
+        except Exception as error:  # rasters without CRS still get statistics
+            response["overlay_error"] = str(error)
+    _cache["active_geodata"] = state
+    return response
+
+
+@app.post("/api/geodata/index")
+def api_geodata_index(preset: str = Form("ndvi"), band_a: int | None = Form(None),
+                      band_b: int | None = Form(None)) -> dict[str, Any]:
+    from satscene.geodata import GeoDataError, INDEX_PRESETS, spectral_index
+
+    state = _cache.get("active_geodata")
+    if not state or state.get("kind") != "raster":
+        raise HTTPException(409, "Load a raster first.")
+    roles = state["summary"].get("band_roles") or {}
+    preset = (preset or "").lower()
+    if not (band_a and band_b):
+        if preset not in INDEX_PRESETS:
+            raise HTTPException(422, "Choose ndvi, ndwi, ndbi or give two bands.")
+        first, second = INDEX_PRESETS[preset]["bands"]
+        band_a, band_b = roles.get(first), roles.get(second)
+        if not (band_a and band_b):
+            missing = " and ".join(r for r in (first, second) if not roles.get(r))
+            known = ", ".join(f"{k}=band {v}" for k, v in roles.items()) or "none"
+            raise HTTPException(422, f"{preset.upper()} needs a {missing} band, which this "
+                                     f"raster does not label (known: {known}). Choose "
+                                     "Custom and pick the two bands.")
+    png = Path(state["path"]).with_name(f"index_{preset or 'custom'}_{band_a}_{band_b}.png")
+    try:
+        result = spectral_index(state["path"], int(band_a), int(band_b),
+                                preset if preset in INDEX_PRESETS else None, png)
+    except GeoDataError as error:
+        raise HTTPException(422, str(error)) from error
+    state["index"] = {k: v for k, v in result.items() if k != "png"}
+    bounds = state["summary"].get("bounds_wgs84")
+    return {**state["index"], "overlay": {"url": _artifact_url(png), "bounds": bounds}
+            if bounds else None}
+
+
+@app.post("/api/geodata/classify")
+def api_geodata_classify(run: str = Form("auto"), tile_size: int = Form(224),
+                         red: int = Form(1), green: int = Form(2),
+                         blue: int = Form(3)) -> dict[str, Any]:
+    """Classify the loaded raster tile by tile with the scene classifier."""
+    from satscene import areaintel
+    from satscene.geo import GeoEngineError, classify_raster
+
+    state = _cache.get("active_geodata")
+    if not state or state.get("kind") != "raster":
+        raise HTTPException(409, "Load a raster first.")
+    summary_in = state["summary"]
+    if not summary_in.get("crs"):
+        raise HTTPException(422, "The raster has no CRS, so tiles cannot be placed on the map.")
+    if summary_in["band_count"] < 3 and not (red == green == blue):
+        raise HTTPException(422, "Classification needs three bands (or one band repeated).")
+    run_name = _resolve_run(run)
+    predictor = _predictor(run_name)
+    path = Path(state["path"])
+    try:
+        summary = classify_raster(path, predictor, tile_size=tile_size, stride=tile_size,
+                                  bands=(red, green, blue))
+    except GeoEngineError as error:
+        raise HTTPException(422, str(error)) from error
+    _tile_bounds_wgs84(path, summary["tile_rows"])
+    summary.update(run=run_name, model_name=predictor.record["model_name"],
+                   location=summary_in["name"], low_confidence_threshold=predictor.low_confidence)
+    profile = areaintel.land_cover_profile(summary["per_class"], summary["tiles"])
+    flags = areaintel.area_flags(summary, area_km2=(summary_in.get("extent") or {}).get("area_km2"))
+    _cache["active_session"] = summary
+    _cache.pop("active_change", None)
+    _cache["active_area"] = {
+        "bbox": summary_in.get("bounds_wgs84"), "measures": summary_in.get("extent"),
+        "place": None, "profile": profile, "flags": flags,
+        "description": areaintel.describe_area(profile),
+        "imagery": {"source": f"uploaded raster {summary_in['name']}"},
+    }
+    _cache.pop("area_preview", None)
+    _cache.pop("change_composite", None)
+    return {"tiles": summary["tiles"], "per_class": summary["per_class"],
+            "profile": profile, "flags": flags, "tile_rows": summary["tile_rows"],
+            "description": _cache["active_area"]["description"]}
+
+
+@app.get("/api/geodata/active")
+def api_geodata_active() -> dict[str, Any]:
+    state = _cache.get("active_geodata")
+    return {"kind": state["kind"], "summary": state["summary"]} if state else {"kind": None}
+
+
 @app.get("/")
 def index() -> FileResponse:
-    return FileResponse(STATIC_DIR / "index.html")
+    # Always revalidate the shell page so a Studio update is picked up at once;
+    # its CSS/JS URLs carry version query strings and may be cached normally.
+    return FileResponse(STATIC_DIR / "index.html",
+                        headers={"Cache-Control": "no-cache"})
 
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

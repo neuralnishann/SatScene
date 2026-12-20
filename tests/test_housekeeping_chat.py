@@ -297,7 +297,7 @@ def test_chat_falls_back_to_raw_text_answer():
 def test_chat_budget_message_when_model_loops():
     scripted = ScriptedChat(['{"tool": "class_mix", "args": {}}'] * 6)
     session = ChatSession(scripted, AnalysisToolkit(_summary()))
-    outcome = session.send("summary?", max_steps=4)
+    outcome = session.send("Give me a summary of this analysis", max_steps=4)
     assert "step budget" in outcome["answer"]
     assert session.messages[-1]["role"] == "assistant"
 
@@ -306,7 +306,7 @@ def test_chat_digest_embeds_class_mix():
     scripted = ScriptedChat(['{"tool": "class_mix", "args": {}}',
                              '{"answer": "done"}'])
     session = ChatSession(scripted, AnalysisToolkit(_summary()))
-    session.send("mix?")
+    session.send("What is the class mix?")
     system = scripted.calls[0][0]["content"]
     assert '"flagged_tiles": 2' in system
     assert "class_mix" in system
@@ -329,8 +329,9 @@ def test_vlm_stream_reports_progress_and_includes_session_context():
     events = list(session.send_stream("What is the main class?"))
 
     assert [event["type"] for event in events] == [
-        "status", "trace", "status", "token", "token", "done"]
-    assert events[0]["message"] == "Checking the current analysis…"
+        "agent", "status", "trace", "status", "token", "token", "done"]
+    assert events[0]["agent"]["id"] == "scene_analyst"
+    assert events[1]["message"] == "Checking the current analysis…"
     assert events[-1]["answer"] == "A concise answer."
     assert seen["max_tokens"] == CHAT_ANSWER_TOKENS == 320
     prompt = seen["messages"][-1]["content"]

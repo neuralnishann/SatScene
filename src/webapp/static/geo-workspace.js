@@ -1,0 +1,853 @@
+/* SatScene Studio · map workspace (Map area, Date compare, Geodata).
+ *
+ * A Vue options mixin merged into the Studio app. One Leaflet map is shared
+ * by the three map tabs; the Leaflet objects live in GEO (outside Vue's
+ * reactivity) so the map is never proxied.
+ */
+(function () {
+  const GEO = { map: null, layers: {}, base: {}, draw: null, wayback: null };
+  const MAP_TABS = ["area", "compare", "geodata"];
+  const LEVEL_ORDER = ["critical", "high", "medium", "info"];
+  const OBJECT_GROUP_COLORS = {
+    Vehicles: "#f5a623", Aircraft: "#38b6f0", Maritime: "#4d8ef7",
+    Infrastructure: "#e5534b", "Sports & leisure": "#3fbf86",
+  };
+  const OBJECT_GROUP_OF = {
+    "small vehicle": "Vehicles", "large vehicle": "Vehicles", plane: "Aircraft",
+    helicopter: "Aircraft", ship: "Maritime", harbor: "Maritime",
+    "storage tank": "Infrastructure", bridge: "Infrastructure", roundabout: "Infrastructure",
+  };
+  const CHANGE_TYPE_COLORS = {
+    vegetation_loss: "#e5534b", vegetation_gain: "#3fbf86",
+    "brightening (construction / bare soil)": "#f5a623",
+    "darkening (water / shadow / new roofs)": "#4d8ef7", other: "#c069ff",
+  };
+  const REGION_TYPES = [
+    { id: "vegetation_loss", label: "Vegetation loss", color: "#e5534b" },
+    { id: "vegetation_gain", label: "Vegetation gain", color: "#3fbf86" },
+    { id: "brightening", label: "New bright surface", color: "#f5a623" },
+    { id: "darkening", label: "Darkening", color: "#4d8ef7" },
+    { id: "other", label: "Other change", color: "#c069ff" },
+    { id: "water_gain", label: "Now water", color: "#1f8fd6" },
+    { id: "water_loss", label: "No longer water", color: "#b07a3f" },
+    { id: "shadow", label: "Shadow shift", color: "#7d8796" },
+    { id: "water_surface", label: "Water surface", color: "#38b6f0" },
+  ];
+  const GROUP_COLORS = {
+    "Built-up": "#e5534b", Vegetation: "#3fbf86", "Water & coast": "#38b6f0",
+    "Bare & relief": "#dd9a52",
+  };
+
+  async function fetchJson(path, options = {}) {
+    const response = await fetch(path, options);
+    if (!response.ok) {
+      const body = await response.text();
+      let detail = body;
+      try { detail = JSON.parse(body).detail || body; } catch { /* keep text */ }
+      if (response.status === 404 && detail === "Not Found") {
+        // FastAPI's reply for an unknown route: the page is newer than the
+        // running server process, which was started before this feature existed
+        detail = "this Studio server was started before this feature was added. "
+          + "Restart the Studio server, then reload the page.";
+      }
+      throw new Error(String(detail).slice(0, 400));
+    }
+    return response.json();
+  }
+
+  function geodesicKm(lat1, lon1, lat2, lon2) {
+    const rad = Math.PI / 180;
+    const dLat = (lat2 - lat1) * rad;
+    const dLon = (lon2 - lon1) * rad;
+    const a = Math.sin(dLat / 2) ** 2
+      + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) ** 2;
+    return 6371.0088 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  function bboxMeasures(b) {
+    const mid = (b.s + b.n) / 2;
+    const width = geodesicKm(mid, b.w, mid, b.e);
+    const height = geodesicKm(b.s, b.w, b.n, b.w);
+    return { width_km: width, height_km: height, area_km2: width * height };
+  }
+
+  function latLngBounds(bbox) {
+    return [[bbox[1], bbox[0]], [bbox[3], bbox[2]]];
+  }
+
+  function escape(value) {
+    return String(value ?? "").replace(/[&<>"']/g, ch => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    }[ch]));
+  }
+
+  window.SatSceneGeo = {
+    data() {
+      return {
+        mapReady: false,
+        mapError: "",
+        mapDrawing: false,
+        mapBbox: null,
+        mapBasemap: "imagery",
+        mapLabels: true,
+        mapSearchQuery: "",
+        mapSearchResults: [],
+        mapSearchBusy: false,
+        mapSearchStatus: "",
+        areaBusy: false,
+        areaStatus: "",
+        areaResult: null,
+        areaCountObjects: true,
+        areaTileSize: 224,
+        areaShowTiles: true,
+        areaShowObjects: true,
+        areaTileOpacity: 0.4,
+        waybackReleases: [],
+        waybackStatus: "",
+        compareBefore: "",
+        compareAfter: "latest",
+        compareBusy: false,
+        compareStatus: "",
+        compareResult: null,
+        compareView: "change",
+        compareCountObjects: true,
+        changeOpacity: 0.85,
+        compareShowRegions: true,
+        compareShowPixels: true,
+        compareShowTiles: false,
+        compareRegionType: "all",
+        compareSelectedRegion: null,
+        compareSwipe: 50,
+        geodataBusy: false,
+        geodataStatus: "",
+        geodataResult: null,
+        geodataDrag: false,
+        geodataIndexBusy: false,
+        geodataIndex: null,
+        geodataIndexPreset: "ndvi",
+        geodataBandA: null,
+        geodataBandB: null,
+        geodataShowIndex: true,
+        geodataClassified: null,
+        geodataClassifyBusy: false,
+      };
+    },
+    computed: {
+      mapTabActive() {
+        return this.view === "analyze" && MAP_TABS.includes(this.analysisSubView);
+      },
+      mapBboxMeasures() {
+        return this.mapBbox ? bboxMeasures(this.mapBbox) : null;
+      },
+      mapBboxLabel() {
+        const b = this.mapBbox;
+        if (!b) return "";
+        return `W ${b.w.toFixed(5)} · S ${b.s.toFixed(5)} · E ${b.e.toFixed(5)} · N ${b.n.toFixed(5)}`;
+      },
+      mapBboxTooLarge() {
+        return Boolean(this.mapBboxMeasures && this.mapBboxMeasures.area_km2 > 2500);
+      },
+      mapObjectHint() {
+        const m = this.mapBboxMeasures;
+        if (!m) return "";
+        if (m.area_km2 <= 4) return "Small area: objects are counted at full resolution.";
+        if (m.area_km2 <= 25) return "Objects are counted at reduced resolution; vehicles may be missed.";
+        return "Large area: object counts are unreliable — draw under ~4 km² to count vehicles.";
+      },
+      areaFlags() {
+        return this.areaResult?.area?.flags || [];
+      },
+      areaGroupRows() {
+        const groups = this.areaResult?.area?.profile?.group_shares || {};
+        return Object.entries(groups).map(([name, share]) => ({
+          name, share, color: GROUP_COLORS[name] || "#8c96a8",
+        }));
+      },
+      areaClassRows() {
+        const shares = this.areaResult?.area?.profile?.class_shares || {};
+        return Object.entries(shares).slice(0, 8).map(([name, share]) => ({ name, share }));
+      },
+      areaObjectRows() {
+        const objects = this.areaResult?.area?.objects;
+        if (!objects || !objects.class_counts) return [];
+        const density = objects.density_per_km2 || {};
+        return Object.entries(objects.class_counts).map(([name, count]) => ({
+          name, count, density: density[name],
+          color: OBJECT_GROUP_COLORS[OBJECT_GROUP_OF[name]] || "#3fbf86",
+        }));
+      },
+      compareTypeRows() {
+        const pixel = this.compareResult?.pixel_change;
+        if (!pixel) return [];
+        const km2 = pixel.types_km2 || {};
+        return Object.entries(pixel.types || {}).map(([name, share]) => ({
+          name, share, km2: km2[name], color: CHANGE_TYPE_COLORS[name] || "#8c96a8",
+          label: name.replace("_", " "),
+        }));
+      },
+      compareObjectChange() {
+        return (this.compareResult?.object_changes || []).reduce((sum, row) => sum + row.change, 0);
+      },
+      compareFlags() {
+        return this.compareResult?.flags || [];
+      },
+      compareAllRegions() {
+        return this.compareResult?.pixel_change?.regions || [];
+      },
+      compareRegions() {
+        const type = this.compareRegionType;
+        return this.compareAllRegions.filter(region => type === "all" || region.type === type);
+      },
+      compareRegionTypes() {
+        // filter chips: only the change types that actually occur
+        const regions = this.compareAllRegions;
+        return REGION_TYPES.map(type => ({
+          ...type,
+          count: regions.filter(region => region.type === type.id).length,
+          area: regions.filter(region => region.type === type.id)
+            .reduce((sum, region) => sum + region.area_m2, 0),
+        })).filter(type => type.count);
+      },
+      compareRealRegionCount() {
+        return this.compareAllRegions.filter(region => region.likely_real !== false).length;
+      },
+      compareRegionStats() {
+        return this.compareResult?.pixel_change?.region_stats || {};
+      },
+      geodataFieldRows() {
+        const fields = this.geodataResult?.summary?.fields || {};
+        return Object.entries(fields).slice(0, 30).map(([name, profile]) => ({ name, ...profile }));
+      },
+      geodataBandOptions() {
+        const count = this.geodataResult?.summary?.band_count || 0;
+        return Array.from({ length: count }, (_, i) => i + 1);
+      },
+    },
+    watch: {
+      mapTabActive(active) {
+        if (active) this.$nextTick(() => this.ensureMap());
+      },
+      analysisSubView(value) {
+        if (!MAP_TABS.includes(value)) return;
+        this.$nextTick(() => {
+          this.ensureMap();
+          this.refreshMapOverlays();
+          if (value === "compare" && !this.waybackReleases.length) this.loadWaybackReleases();
+        });
+      },
+      mapBasemap() { this.applyBasemap(); },
+      mapLabels() { this.applyBasemap(); },
+      areaShowTiles() { this.refreshMapOverlays(); },
+      areaShowObjects() { this.refreshMapOverlays(); },
+      areaTileOpacity() { this.refreshMapOverlays(); },
+      compareView() { this.refreshMapOverlays(); },
+      compareShowRegions() { this.refreshMapOverlays(); },
+      compareShowPixels() { this.refreshMapOverlays(); },
+      compareShowTiles() { this.refreshMapOverlays(); },
+      compareRegionType() { this.refreshMapOverlays(); },
+      compareSwipe() { this.updateSwipeClip(); },
+      changeOpacity(value) {
+        if (GEO.layers.change) GEO.layers.change.setOpacity(value);
+      },
+      compareBefore() { if (!this.compareResult) this.refreshMapOverlays(); },
+      compareAfter() { if (!this.compareResult) this.refreshMapOverlays(); },
+      geodataShowIndex() { this.refreshMapOverlays(); },
+      appearance() { this.refreshMapOverlays(); },
+    },
+    methods: {
+      // ------------------------------------------------------------ map setup
+      ensureMap() {
+        if (typeof L === "undefined") {
+          this.mapError = "The map library did not load.";
+          return;
+        }
+        const element = document.getElementById("geo-map");
+        if (!element) return;
+        if (GEO.map && GEO.map.getContainer() !== element) {
+          GEO.map.remove();
+          GEO.map = null;
+          GEO.layers = {};
+        }
+        if (GEO.map) {
+          GEO.map.invalidateSize();
+          return;
+        }
+        const map = L.map(element, {
+          preferCanvas: true, zoomControl: true, worldCopyJump: true,
+          minZoom: 2, maxZoom: 19,
+        }).setView([55.7558, 37.6173], 11);
+        GEO.base = {
+          imagery: L.tileLayer(
+            "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+            { maxZoom: 19, attribution: "Imagery © Esri, Maxar, Earthstar Geographics" }),
+          streets: L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+            { maxZoom: 19, attribution: "© OpenStreetMap contributors" }),
+          labels: L.tileLayer(
+            "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+            { maxZoom: 19, pane: "overlayPane", opacity: 0.9 }),
+        };
+        L.control.scale({ imperial: false }).addTo(map);
+        map.on("mousedown", event => this.onMapPointerDown(event));
+        map.on("mousemove", event => this.onMapPointerMove(event));
+        map.on("mouseup", event => this.onMapPointerUp(event));
+        GEO.map = map;
+        this.mapReady = true;
+        this.applyBasemap();
+        this.refreshMapOverlays();
+        setTimeout(() => map.invalidateSize(), 120);
+      },
+      applyBasemap() {
+        const map = GEO.map;
+        if (!map) return;
+        for (const layer of Object.values(GEO.base)) map.removeLayer(layer);
+        if (GEO.wayback) {
+          GEO.wayback.addTo(map);
+        } else {
+          GEO.base[this.mapBasemap === "streets" ? "streets" : "imagery"].addTo(map);
+        }
+        if (this.mapLabels && this.mapBasemap !== "streets") GEO.base.labels.addTo(map);
+      },
+      setWaybackBasemap(release) {
+        const map = GEO.map;
+        if (!map) return;
+        if (GEO.wayback) map.removeLayer(GEO.wayback);
+        GEO.wayback = release && release.tile_url
+          ? L.tileLayer(release.tile_url, {
+            maxZoom: 19, attribution: `Esri World Imagery Wayback ${release.date}`,
+          })
+          : null;
+        this.applyBasemap();
+      },
+      clearLayer(name) {
+        if (GEO.layers[name] && GEO.map) GEO.map.removeLayer(GEO.layers[name]);
+        delete GEO.layers[name];
+      },
+      // ------------------------------------------------------------ drawing
+      startDrawArea() {
+        if (!GEO.map) return;
+        this.mapDrawing = true;
+        GEO.map.dragging.disable();
+        GEO.map.getContainer().classList.add("is-drawing");
+      },
+      cancelDrawArea() {
+        this.mapDrawing = false;
+        GEO.draw = null;
+        if (GEO.map) {
+          GEO.map.dragging.enable();
+          GEO.map.getContainer().classList.remove("is-drawing");
+        }
+      },
+      onMapPointerDown(event) {
+        if (!this.mapDrawing) return;
+        GEO.draw = event.latlng;
+        this.clearLayer("selection");
+        GEO.layers.selection = L.rectangle([event.latlng, event.latlng], this.selectionStyle())
+          .addTo(GEO.map);
+      },
+      onMapPointerMove(event) {
+        if (!this.mapDrawing || !GEO.draw || !GEO.layers.selection) return;
+        GEO.layers.selection.setBounds([GEO.draw, event.latlng]);
+      },
+      onMapPointerUp(event) {
+        if (!this.mapDrawing || !GEO.draw) return;
+        const start = GEO.draw;
+        this.cancelDrawArea();
+        const bounds = L.latLngBounds(start, event.latlng);
+        if (Math.abs(bounds.getEast() - bounds.getWest()) < 1e-5) return;
+        this.setMapBbox({
+          w: bounds.getWest(), s: bounds.getSouth(), e: bounds.getEast(), n: bounds.getNorth(),
+        }, false);
+      },
+      selectionStyle() {
+        return { color: "#4d8ef7", weight: 2, dashArray: "6 4", fillOpacity: 0.06, interactive: false };
+      },
+      setMapBbox(bbox, fit = true) {
+        const clean = {
+          w: Math.max(-180, Math.min(bbox.w, bbox.e)), e: Math.min(180, Math.max(bbox.w, bbox.e)),
+          s: Math.max(-85, Math.min(bbox.s, bbox.n)), n: Math.min(85, Math.max(bbox.s, bbox.n)),
+        };
+        this.mapBbox = clean;
+        if (!GEO.map) return;
+        this.clearLayer("selection");
+        GEO.layers.selection = L.rectangle(
+          [[clean.s, clean.w], [clean.n, clean.e]], this.selectionStyle()).addTo(GEO.map);
+        if (fit) GEO.map.fitBounds(GEO.layers.selection.getBounds(), { padding: [30, 30] });
+      },
+      useMapView() {
+        if (!GEO.map) return;
+        const b = GEO.map.getBounds().pad(-0.08);
+        this.setMapBbox({ w: b.getWest(), s: b.getSouth(), e: b.getEast(), n: b.getNorth() }, false);
+      },
+      clearMapSelection() {
+        this.mapBbox = null;
+        this.clearLayer("selection");
+      },
+      async searchMapPlace() {
+        const query = this.mapSearchQuery.trim();
+        if (!query) return;
+        this.mapSearchBusy = true;
+        this.mapSearchStatus = "";
+        this.mapSearchResults = [];
+        try {
+          const result = await fetchJson("/api/geocode_place", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ query }),
+          });
+          this.mapSearchResults = result.results || [];
+          if (!this.mapSearchResults.length) this.mapSearchStatus = "No matching places.";
+          else if (this.mapSearchResults.length === 1) this.flyToPlace(this.mapSearchResults[0]);
+        } catch (error) {
+          this.mapSearchStatus = error.message;
+        } finally {
+          this.mapSearchBusy = false;
+        }
+      },
+      flyToPlace(place) {
+        this.mapSearchResults = [];
+        if (!GEO.map) return;
+        GEO.map.flyTo([place.latitude, place.longitude], 15, { duration: 0.8 });
+      },
+      fitResultBounds(bbox) {
+        if (GEO.map && bbox) GEO.map.fitBounds(latLngBounds(bbox), { padding: [24, 24] });
+      },
+      focusMapPoint(lat, lon) {
+        if (!GEO.map || lat == null || lon == null) return;
+        GEO.map.flyTo([lat, lon], Math.max(GEO.map.getZoom(), 16), { duration: 0.6 });
+        this.clearLayer("focus");
+        GEO.layers.focus = L.circleMarker([lat, lon], {
+          radius: 14, color: "#f5a623", weight: 3, fillOpacity: 0.1, className: "map-pulse",
+        }).addTo(GEO.map);
+      },
+      showFlagOnMap(flag) {
+        const spot = (flag.tiles || [])[0];
+        if (spot) this.focusMapPoint(spot.lat, spot.lon);
+      },
+      // ------------------------------------------------------------ overlays
+      refreshMapOverlays() {
+        if (!GEO.map) return;
+        for (const name of ["tiles", "objects", "before", "after", "change", "changedTiles",
+          "regions", "vector", "raster", "index", "result"]) this.clearLayer(name);
+        this.detachSwipe();
+        const tab = this.analysisSubView;
+        if (tab !== "compare" && GEO.wayback) this.setWaybackBasemap(null);
+        if (tab === "area") this.drawAreaOverlays();
+        if (tab === "compare") this.drawCompareOverlays();
+        if (tab === "geodata") this.drawGeodataOverlays();
+      },
+      tilePopup(tile) {
+        const alternatives = (tile.top_k || []).slice(1, 3)
+          .map(([name, score]) => `${escape(name)} ${(score * 100).toFixed(0)}%`).join(" · ");
+        const before = tile.before_class && tile.before_class !== tile.predicted_class
+          ? `<div>Before: <b>${escape(tile.before_class)}</b></div>` : "";
+        const change = tile.pixel_change_share != null
+          ? `<div>Pixel change: ${(tile.pixel_change_share * 100).toFixed(0)}%</div>` : "";
+        return `<div class="map-pop"><b>${escape(tile.predicted_class)}</b> · ${(tile.confidence * 100).toFixed(0)}%`
+          + `${tile.low_confidence ? ' <span class="map-pop-flag">review</span>' : ""}`
+          + `${before}${change}${alternatives ? `<div class="map-pop-dim">Alternatives: ${alternatives}</div>` : ""}`
+          + `<div class="map-pop-dim">${tile.center_y.toFixed(5)}, ${tile.center_x.toFixed(5)}</div></div>`;
+      },
+      tileLayer(tiles, opacity, highlightChanged = false) {
+        const group = L.layerGroup();
+        for (const tile of tiles) {
+          if (!tile.bbox) continue;
+          const changed = highlightChanged && tile.change_confirmed;
+          L.rectangle(latLngBounds(tile.bbox), {
+            color: changed ? "#e5534b" : (highlightChanged ? "rgba(255,255,255,0.35)"
+              : (tile.low_confidence ? "#f5a623" : this.colorFor(tile.predicted_class))),
+            weight: changed ? 2.5 : (highlightChanged ? 0.5 : (tile.low_confidence ? 1.5 : 0.6)),
+            dashArray: tile.low_confidence && !changed && !highlightChanged ? "4 3" : null,
+            fillColor: this.colorFor(tile.predicted_class),
+            fillOpacity: highlightChanged ? (changed ? 0.12 : 0) : opacity,
+          }).bindPopup(this.tilePopup(tile)).addTo(group);
+        }
+        return group;
+      },
+      objectLayer(objects) {
+        const group = L.layerGroup();
+        for (const det of objects?.detections || []) {
+          const color = OBJECT_GROUP_COLORS[OBJECT_GROUP_OF[det.class]] || "#3fbf86";
+          L.polygon(det.polygon.map(([x, y]) => [y, x]), {
+            color, weight: 1.5, fillOpacity: 0.25,
+          }).bindTooltip(`${escape(det.class)} · ${(det.confidence * 100).toFixed(0)}%`).addTo(group);
+        }
+        return group;
+      },
+      drawAreaOverlays() {
+        const result = this.areaResult;
+        if (!result) return;
+        if (this.areaShowTiles) {
+          GEO.layers.tiles = this.tileLayer(result.tile_rows || [], this.areaTileOpacity).addTo(GEO.map);
+        }
+        if (this.areaShowObjects && result.area?.objects?.detections?.length) {
+          GEO.layers.objects = this.objectLayer(result.area.objects).addTo(GEO.map);
+        }
+      },
+      drawCompareOverlays() {
+        const result = this.compareResult;
+        if (!result) {
+          const release = this.compareView === "before"
+            ? this.waybackReleases.find(r => String(r.id) === String(this.compareBefore))
+            : this.waybackReleases.find(r => String(r.id) === String(this.compareAfter));
+          this.setWaybackBasemap(this.compareView === "change" ? null : release || null);
+          return;
+        }
+        this.setWaybackBasemap(null);
+        const bounds = latLngBounds(result.bbox);
+        const view = this.compareView;
+        if (view === "swipe") {
+          // before underneath, after on top and clipped at the swipe line
+          GEO.layers.result = L.imageOverlay(result.images.before, bounds, { opacity: 1 }).addTo(GEO.map);
+          GEO.layers.after = L.imageOverlay(result.images.after, bounds,
+            { opacity: 1, className: "swipe-after" }).addTo(GEO.map);
+          this.attachSwipe();
+        } else {
+          GEO.layers.result = L.imageOverlay(view === "before" ? result.images.before : result.images.after,
+            bounds, { opacity: 1 }).addTo(GEO.map);
+        }
+        if (view === "change") {
+          if (this.compareShowPixels) {
+            GEO.layers.change = L.imageOverlay(result.images.change, bounds,
+              { opacity: this.changeOpacity }).addTo(GEO.map);
+          }
+          if (this.compareShowTiles) {
+            GEO.layers.changedTiles = this.tileLayer(result.tile_rows || [], 0, true).addTo(GEO.map);
+          }
+        }
+        if (this.compareShowRegions && this.compareRegions.length) {
+          GEO.layers.regions = this.regionLayer(this.compareRegions, view !== "change").addTo(GEO.map);
+        }
+      },
+      regionPopup(region) {
+        const area = region.area_m2 >= 100000 ? `${(region.area_m2 / 1e6).toFixed(3)} km²`
+          : `${Math.round(region.area_m2).toLocaleString()} m²`;
+        const dates = this.compareResult?.dates || {};
+        const when = key => escape(dates[key]?.capture?.capture_date || dates[key]?.release_date || "current");
+        let classifier = "";
+        if (region.before_class) {
+          const pct = value => `${Math.round(value * 100)}%`;
+          classifier = `<div class="region-pop-row"><span>Classifier</span><b>${escape(region.before_class)}`
+            + ` <i>${pct(region.before_confidence)}</i> → ${escape(region.after_class)}`
+            + ` <i>${pct(region.after_confidence)}</i></b></div>`
+            + (region.class_changed && !region.class_change_confident
+              ? '<div class="map-pop-dim">Low confidence on one date — treat the label change with care.</div>' : "");
+        }
+        const objects = (region.objects || []).map(row =>
+          `<div class="region-pop-row"><span>${escape(row.class)}</span><b>${row.before} → ${row.after}</b></div>`).join("");
+        const thumb = region.thumbnail_url
+          ? `<div class="region-pop-thumb"><img src="${region.thumbnail_url}" alt="Region ${region.id} before and after">`
+            + `<div><span>${when("before")}</span><span>${when("after")}</span></div></div>` : "";
+        return `<div class="map-pop region-pop">${thumb}`
+          + `<div class="region-pop-title"><span class="change-pin" style="--pin:${region.color}">${region.id}</span>`
+          + `<b>${escape(region.label)}</b><span class="map-pop-dim">${area}</span></div>`
+          + (region.likely_real === false
+            ? `<p class="region-pop-note">Probably not a change on the ground: ${escape(region.meaning)}.</p>`
+            : `<p class="map-pop-dim">Usually ${escape(region.meaning)}.</p>`)
+          + `${classifier}${objects}`
+          + `<div class="map-pop-dim">${region.lat.toFixed(5)}, ${region.lon.toFixed(5)}</div>`
+          + `<button type="button" class="region-pop-ask" data-ask-region="${region.id}">Ask the change agent</button></div>`;
+      },
+      regionLayer(regions, outlineOnly = false) {
+        const group = L.layerGroup();
+        GEO.regionLayers = {};
+        for (const region of regions) {
+          const selected = this.compareSelectedRegion === region.id;
+          const shape = L.polygon(region.polygon.map(([x, y]) => [y, x]), {
+            color: region.color, weight: selected ? 3.5 : 2,
+            dashArray: region.likely_real === false ? "5 4" : null,
+            fillColor: region.color, fillOpacity: outlineOnly ? 0.04 : (selected ? 0.3 : 0.16),
+          }).bindPopup(this.regionPopup(region), { maxWidth: 400, minWidth: 300, className: "region-popup" });
+          const pin = L.marker([region.lat, region.lon], {
+            icon: L.divIcon({
+              className: "change-pin-icon",
+              html: `<span class="change-pin${selected ? " is-selected" : ""}" style="--pin:${region.color}">${region.id}</span>`,
+              iconSize: [22, 22], iconAnchor: [11, 11],
+            }),
+            keyboard: false, title: `${region.id}. ${region.label}`,
+          }).on("click", () => shape.openPopup());
+          shape.on("popupopen", event => {
+            this.compareSelectedRegion = region.id;
+            for (const [id, layer] of Object.entries(GEO.regionLayers || {})) {
+              const on = Number(id) === region.id;
+              layer.setStyle({ weight: on ? 3.5 : 2, fillOpacity: outlineOnly ? 0.04 : (on ? 0.3 : 0.16) });
+            }
+            event.popup.getElement()?.querySelector("[data-ask-region]")
+              ?.addEventListener("click", () => this.askAboutRegion(region), { once: true });
+          });
+          shape.addTo(group);
+          pin.addTo(group);
+          GEO.regionLayers[region.id] = shape;
+        }
+        return group;
+      },
+      focusRegion(region) {
+        if (!GEO.map) return;
+        this.compareSelectedRegion = region.id;
+        if (!this.compareShowRegions) this.compareShowRegions = true;
+        if (this.compareRegionType !== "all" && this.compareRegionType !== region.type) {
+          this.compareRegionType = "all";
+        }
+        const [w, s, e, n] = region.bbox;
+        const padX = Math.max((e - w) * 0.8, 0.0008);
+        const padY = Math.max((n - s) * 0.8, 0.0008);
+        GEO.map.fitBounds([[s - padY, w - padX], [n + padY, e + padX]], { maxZoom: 18, duration: 0.6 });
+        this.$nextTick(() => GEO.regionLayers?.[region.id]?.openPopup());
+      },
+      askAboutRegion(region) {
+        GEO.map?.closePopup();
+        this.askAreaAgent(`What changed in change region #${region.id} (${region.label}) between the two `
+          + "dates? Compare the before and after imagery with the classifier labels.");
+      },
+      regionArea(value) {
+        if (value == null) return "—";
+        return value >= 100000 ? `${(value / 1e6).toFixed(3)} km²` : `${Math.round(value).toLocaleString()} m²`;
+      },
+      // ------------------------------------------------------------ before/after swipe
+      attachSwipe() {
+        if (!GEO.map) return;
+        GEO.swipeHandler = () => this.updateSwipeClip();
+        GEO.map.on("move zoom zoomend moveend resize viewreset", GEO.swipeHandler);
+        this.$nextTick(() => this.updateSwipeClip());
+      },
+      detachSwipe() {
+        if (GEO.map && GEO.swipeHandler) GEO.map.off("move zoom zoomend moveend resize viewreset", GEO.swipeHandler);
+        GEO.swipeHandler = null;
+      },
+      updateSwipeClip() {
+        const image = GEO.layers.after?.getElement?.();
+        if (!GEO.map || !image) return;
+        const mapBox = GEO.map.getContainer().getBoundingClientRect();
+        const box = image.getBoundingClientRect();
+        if (!box.width) return;
+        const split = mapBox.left + mapBox.width * (this.compareSwipe / 100);
+        // the overlay may be CSS-scaled during zoom: clip in its own pixels
+        const scale = box.width / (image.offsetWidth || box.width);
+        const left = Math.min(Math.max((split - box.left) / scale, 0), image.offsetWidth || box.width);
+        image.style.clipPath = `inset(0 0 0 ${left}px)`;
+      },
+      drawGeodataOverlays() {
+        const result = this.geodataResult;
+        if (!result) return;
+        if (result.kind === "vector" && result.geojson) {
+          const accent = "#4d8ef7";
+          GEO.layers.vector = L.geoJSON(result.geojson, {
+            style: () => ({ color: accent, weight: 2, fillColor: accent, fillOpacity: 0.18 }),
+            pointToLayer: (_feature, latlng) => L.circleMarker(latlng, {
+              radius: 5, color: "#fff", weight: 1.2, fillColor: accent, fillOpacity: 0.95,
+            }),
+            onEachFeature: (feature, layer) => {
+              const rows = Object.entries(feature.properties || {}).slice(0, 14)
+                .map(([key, value]) => `<tr><th>${escape(key)}</th><td>${escape(value)}</td></tr>`).join("");
+              layer.bindPopup(`<table class="map-pop-table">${rows}</table>`);
+            },
+          }).addTo(GEO.map);
+        }
+        if (result.kind === "raster" && result.overlay) {
+          GEO.layers.raster = L.imageOverlay(result.overlay.url, latLngBounds(result.overlay.bounds),
+            { opacity: 1 }).addTo(GEO.map);
+          if (this.geodataClassified) {
+            GEO.layers.tiles = this.tileLayer(this.geodataClassified.tile_rows, 0.45).addTo(GEO.map);
+          }
+          if (this.geodataIndex?.overlay && this.geodataShowIndex) {
+            GEO.layers.index = L.imageOverlay(this.geodataIndex.overlay.url,
+              latLngBounds(this.geodataIndex.overlay.bounds), { opacity: 0.9 }).addTo(GEO.map);
+          }
+        }
+      },
+      // ------------------------------------------------------------ area analysis
+      async analyzeMapArea() {
+        if (!this.mapBbox || this.areaBusy || this.mapBboxTooLarge) return;
+        this.areaBusy = true;
+        this.areaStatus = "Fetching imagery, classifying tiles"
+          + (this.areaCountObjects ? ", counting objects" : "") + "…";
+        const form = new FormData();
+        const b = this.mapBbox;
+        form.append("west", String(b.w));
+        form.append("south", String(b.s));
+        form.append("east", String(b.e));
+        form.append("north", String(b.n));
+        form.append("run", this.selectedRun);
+        form.append("tile_size", String(this.areaTileSize));
+        form.append("stride", String(this.areaTileSize));
+        form.append("count_objects", this.areaCountObjects ? "true" : "false");
+        try {
+          const result = await fetchJson("/api/area/analyze", { method: "POST", body: form });
+          this.areaResult = result;
+          this.areaStatus = "";
+          this.refreshMapOverlays();
+          this.fitResultBounds(result.area.bbox);
+          const flags = result.area.flags.length;
+          this.pushToast(`Area analysed · ${result.summary.tiles} tiles · ${flags} flag${flags === 1 ? "" : "s"}`, "ok");
+          await this.loadAgentStatus();
+        } catch (error) {
+          this.areaStatus = `Analysis failed: ${error.message}`;
+          this.pushToast(`Area analysis failed: ${error.message}`, "error");
+        } finally {
+          this.areaBusy = false;
+        }
+      },
+      askAreaAgent(question) {
+        this.view = "chat";
+        this.send(question || "What is this selected area? Describe its location, land cover, "
+          + "detected objects and anything that needs attention.");
+      },
+      flagLevelClass(level) {
+        return `flag-level flag-level--${level}`;
+      },
+      sortedFlags(flags) {
+        return [...(flags || [])].sort((a, b) => LEVEL_ORDER.indexOf(a.level) - LEVEL_ORDER.indexOf(b.level));
+      },
+      percent(value, digits = 0) {
+        return value == null ? "—" : `${(value * 100).toFixed(digits)}%`;
+      },
+      km2(value) {
+        if (value == null) return "—";
+        return value >= 10 ? `${value.toFixed(1)} km²` : `${value.toFixed(value >= 1 ? 2 : 3)} km²`;
+      },
+      // ------------------------------------------------------------ date compare
+      async loadWaybackReleases() {
+        this.waybackStatus = "Loading imagery dates…";
+        try {
+          const data = await fetchJson("/api/wayback/releases");
+          this.waybackReleases = data.releases;
+          this.waybackStatus = "";
+          if (!this.compareBefore && data.releases.length) {
+            const latestYear = Number(data.releases[0].date.slice(0, 4));
+            const older = data.releases.find(r => Number(r.date.slice(0, 4)) <= latestYear - 5);
+            this.compareBefore = String((older || data.releases[data.releases.length - 1]).id);
+          }
+        } catch (error) {
+          this.waybackStatus = `Imagery dates unavailable: ${error.message}`;
+        }
+      },
+      waybackLabel(id) {
+        if (id === "latest") return "Current imagery";
+        const release = this.waybackReleases.find(r => String(r.id) === String(id));
+        return release ? release.date : id;
+      },
+      async compareMapDates() {
+        if (!this.mapBbox || this.compareBusy || this.mapBboxTooLarge || !this.compareBefore) return;
+        this.compareBusy = true;
+        this.compareStatus = "Fetching both dates, classifying and measuring change…";
+        const form = new FormData();
+        const b = this.mapBbox;
+        form.append("west", String(b.w));
+        form.append("south", String(b.s));
+        form.append("east", String(b.e));
+        form.append("north", String(b.n));
+        form.append("before_release", String(this.compareBefore));
+        form.append("after_release", String(this.compareAfter));
+        form.append("run", this.selectedRun);
+        form.append("tile_size", String(this.areaTileSize));
+        form.append("stride", String(this.areaTileSize));
+        form.append("count_objects", this.compareCountObjects ? "true" : "false");
+        try {
+          const result = await fetchJson("/api/area/compare", { method: "POST", body: form });
+          this.compareResult = result;
+          this.compareSelectedRegion = null;
+          this.compareRegionType = "all";
+          this.compareView = "change";
+          this.compareStatus = "";
+          this.refreshMapOverlays();
+          this.fitResultBounds(result.bbox);
+          const found = result.pixel_change.region_stats?.regions_found || 0;
+          this.pushToast(`Change measured · ${this.percent(result.pixel_change.changed_share, 1)} of the area`
+            + ` · ${found} change region${found === 1 ? "" : "s"}`, "ok");
+          await this.loadAgentStatus();
+        } catch (error) {
+          this.compareStatus = `Comparison failed: ${error.message}`;
+          this.pushToast(`Date compare failed: ${error.message}`, "error");
+        } finally {
+          this.compareBusy = false;
+        }
+      },
+      clearCompareResult() {
+        this.compareResult = null;
+        this.compareSelectedRegion = null;
+        this.compareRegionType = "all";
+        this.refreshMapOverlays();
+      },
+      // ------------------------------------------------------------ geodata
+      async loadGeodata(fileList) {
+        const files = [...(fileList || [])].filter(file => !file.name.startsWith("._"));
+        if (!files.length || this.geodataBusy) return;
+        this.geodataBusy = true;
+        this.geodataStatus = `Reading ${files.length === 1 ? files[0].name : files.length + " files"}…`;
+        this.geodataIndex = null;
+        this.geodataClassified = null;
+        const form = new FormData();
+        for (const file of files) form.append("files", file);
+        try {
+          const result = await fetchJson("/api/geodata/inspect", { method: "POST", body: form });
+          this.geodataResult = result;
+          this.geodataStatus = result.overlay_error ? `Loaded; not placed on the map: ${result.overlay_error}` : "";
+          const roles = result.summary.band_roles || {};
+          this.geodataBandA = roles.nir || null;
+          this.geodataBandB = roles.red || null;
+          this.refreshMapOverlays();
+          const bounds = result.summary.bounds_wgs84;
+          if (bounds) this.fitResultBounds(bounds);
+          this.pushToast(`${result.summary.format} loaded`, "ok");
+        } catch (error) {
+          this.geodataStatus = `Could not read the data: ${error.message}`;
+        } finally {
+          this.geodataBusy = false;
+        }
+      },
+      async computeGeodataIndex() {
+        if (this.geodataIndexBusy) return;
+        this.geodataIndexBusy = true;
+        const form = new FormData();
+        form.append("preset", this.geodataIndexPreset);
+        if (this.geodataIndexPreset === "custom") {
+          form.append("band_a", String(this.geodataBandA));
+          form.append("band_b", String(this.geodataBandB));
+        }
+        try {
+          this.geodataIndex = await fetchJson("/api/geodata/index", { method: "POST", body: form });
+          this.geodataShowIndex = true;
+          this.refreshMapOverlays();
+        } catch (error) {
+          this.geodataStatus = error.message;
+        } finally {
+          this.geodataIndexBusy = false;
+        }
+      },
+      async classifyGeodataRaster() {
+        if (this.geodataClassifyBusy) return;
+        this.geodataClassifyBusy = true;
+        this.geodataStatus = "Classifying the raster tile by tile…";
+        const form = new FormData();
+        form.append("run", this.selectedRun);
+        const roles = this.geodataResult?.summary?.band_roles || {};
+        if (roles.red && roles.green && roles.blue) {
+          form.append("red", String(roles.red));
+          form.append("green", String(roles.green));
+          form.append("blue", String(roles.blue));
+        }
+        try {
+          this.geodataClassified = await fetchJson("/api/geodata/classify", { method: "POST", body: form });
+          this.geodataStatus = "";
+          this.refreshMapOverlays();
+          await this.loadAgentStatus();
+        } catch (error) {
+          this.geodataStatus = `Classification failed: ${error.message}`;
+        } finally {
+          this.geodataClassifyBusy = false;
+        }
+      },
+      analyzeGeodataExtent() {
+        const bounds = this.geodataResult?.summary?.bounds_wgs84;
+        if (!bounds) return;
+        this.setMapBbox({ w: bounds[0], s: bounds[1], e: bounds[2], n: bounds[3] }, true);
+        this.analysisSubView = "area";
+      },
+      askGeodataAgent() {
+        const kind = this.geodataResult?.kind;
+        this.view = "chat";
+        this.send(kind === "raster"
+          ? "Describe this raster: CRS, resolution, bands and what the values suggest."
+          : "Summarise this layer: features, geometry, extent, areas and the key attributes.");
+      },
+    },
+  };
+}());
