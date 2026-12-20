@@ -387,7 +387,6 @@ class AnalysisToolkit:
     """Optional visual Q&A callback: (question, image_path) -> answer."""
     image_classifier_fn: Callable[[str], dict[str, Any]] | None = None
     """Optional selected-checkpoint callback: image_path -> prediction data."""
-<<<<<<< HEAD
     area: dict[str, Any] | None = None
     """Area intelligence of the selected map area: measures, place, land-cover
     profile, description, objects, flags, pixel change, capture dates."""
@@ -397,8 +396,6 @@ class AnalysisToolkit:
     """Preview image of the selected area that area agents may look at."""
     change_image: str | None = None
     """Numbered before|after composite of the change regions (Date compare)."""
-=======
->>>>>>> 5ac4e3a (SatSceneUIUpdate)
 
     _vision_cache: dict[tuple[str, str], str] = field(default_factory=dict)
 
@@ -1578,12 +1575,8 @@ class ChatSession:
             "classifier predict", "confidence score", "model confidence",
         ))
 
-<<<<<<< HEAD
     def _prefetch(self, user_text: str,
                   spec: AgentSpec | None = None) -> Iterator[dict[str, Any]]:
-=======
-    def _prefetch(self, user_text: str) -> Iterator[dict[str, Any]]:
->>>>>>> 5ac4e3a (SatSceneUIUpdate)
         """Yield a status event per intent-matched tool, then the results.
 
         Only tools in the agent's allow-list are run; an agent with
@@ -1692,13 +1685,7 @@ class ChatSession:
         if images:
             trace.append({"tool": "visual_inspection", "prefetched": True})
             classifier = self.toolkit.image_classifier_fn
-<<<<<<< HEAD
-            if classifier:
-                # the scene classifier and the vision model see the same image,
-                # so the answer can cross-check one against the other
-=======
             if classifier and self._requests_image_classification(user_text):
->>>>>>> 5ac4e3a (SatSceneUIUpdate)
                 yield {"type": "status",
                        "message": "Running the selected scene classifier…"}
                 try:
@@ -1708,7 +1695,6 @@ class ChatSession:
                 except Exception as error:
                     fetched["attached_image_classification"] = {
                         "unavailable": f"{type(error).__name__}: {error}"}
-<<<<<<< HEAD
         missing = [value["unavailable"] for value in fetched.values()
                    if isinstance(value, dict) and value.get("unavailable")]
         if fetched and not images and len(missing) == len(fetched):
@@ -1739,8 +1725,6 @@ class ChatSession:
             context_image = "area"
             images = [self.toolkit.context_image]
             trace.append({"tool": "area_preview_image", "prefetched": True})
-=======
->>>>>>> 5ac4e3a (SatSceneUIUpdate)
         yield {"type": "trace", "trace": trace}
 
         if self.is_vlm:
