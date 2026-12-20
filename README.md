@@ -2,7 +2,7 @@
 
 <h1>Satellite Imagery Classification using Deep Learning</h1>
 <br>
-<h1>SatScene : Seeing Scenes from Above via Pretrained Deep Learning for Satellite Scene Recognition</h1>
+<h1>SatScene  : Seeing Scenes from Above via Pretrained Deep Learning for Satellite Scene Recognition</h1>
 
 **S M Gazzali Arafat Nishan**<br>
 *Faculty of Computer Science, National Research University Higher School of Economics (HSE University), Moscow, Russia*
