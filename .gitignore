@@ -64,3 +64,6 @@ dist/
 !/presentation/*.tex
 !/presentation/*.pdf
 /presentation/ai_declaration.tex
+
+# macOS metadata files written on exFAT/USB drives
+._*
