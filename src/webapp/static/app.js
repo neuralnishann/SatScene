@@ -4,26 +4,20 @@ const { createApp, nextTick, reactive } = Vue;
 // One distinct, semantically motivated hue per scene class (vegetation greens,
 // water blues, built-up warm/red, transport neutrals), legible on both themes.
 const CLASS_COLORS = [
-<<<<<<< HEAD
   "#9cc43a", "#8c96a8", "#eec558", "#e5534b", "#dd9a52", "#2f9a5e",
   "#6fc46b", "#6b7686", "#3b82f6", "#8f7058", "#b77cf2", "#14b3a3",
   "#c26a2c", "#38b6f0",
-=======
   "#78926a", "#818995", "#c9ad71", "#b86d67", "#c7a16b", "#5e8068",
   "#92a979", "#66717e", "#6986a7", "#9b8265", "#938caf", "#80769e",
   "#946f61", "#6f91b3",
->>>>>>> 5ac4e3a (SatSceneUIUpdate)
 ];
 const CLASS_NAMES = [
   "Agriculture", "Airport", "Beach", "City", "Desert", "Forest",
   "Grassland", "Highway", "Lake", "Mountain", "Parking", "Port",
   "Railway", "River",
 ];
-<<<<<<< HEAD
 const CHART_COLORS = ["#4d8ef7", "#3fbf86", "#e5a640", "#a48bfa", "#f06a6a"];
-=======
 const CHART_COLORS = ["#6f91b3", "#76a98d", "#c7a16b", "#938caf", "#b86d67"];
->>>>>>> 5ac4e3a (SatSceneUIUpdate)
 
 async function requestJson(path, options = {}) {
   const response = await fetch(path, options);
@@ -223,7 +217,6 @@ createApp({
   data() {
     return {
       views: [
-<<<<<<< HEAD
         { id: "dashboard", icon: "dashboard", label: "Overview", short: "Overview", group: "Workspace" },
         { id: "analyze", icon: "analyze", label: "Analysis", short: "Analysis", group: "Workspace" },
         { id: "detect", icon: "detect", label: "Detection", short: "Detect", group: "Workspace" },
@@ -233,22 +226,18 @@ createApp({
       ],
       agents: [],
       chatAgent: "auto",
-=======
         { id: "dashboard", icon: "dashboard", label: "Mission control", short: "Overview" },
         { id: "lab", icon: "lab", label: "Model lab", short: "Lab" },
         { id: "analyze", icon: "analyze", label: "Analysis", short: "Analysis" },
         { id: "detect", icon: "detect", label: "Detection", short: "Detect" },
         { id: "chat", icon: "chat", label: "Agent chat", short: "Chat" },
         { id: "review", icon: "review", label: "Agent context", short: "Context" },
-      ],
->>>>>>> 5ac4e3a (SatSceneUIUpdate)
       appearance: document.documentElement.dataset.theme === "light" ? "light" : "dark",
       view: "dashboard",
       analysisSubView: "live",
       analysisTabs: [
         { id: "live", icon: "analyze", label: "Live classify" },
         { id: "eval", icon: "lab", label: "Dataset eval" },
-<<<<<<< HEAD
         { id: "area", icon: "map", label: "Map area" },
         { id: "compare", icon: "split", label: "Date compare" },
         { id: "geodata", icon: "polygon", label: "Geodata" },
@@ -260,13 +249,8 @@ createApp({
       liveFilter: "all",
       navigationOpen: true,
       railOpen: loadRailOpen(),
-=======
         { id: "geospatial", icon: "globe", label: "AOI map" },
         { id: "temporal", icon: "layers", label: "Date compare" },
-      ],
-      itemSource: "live",
-      navigationOpen: true,
->>>>>>> 5ac4e3a (SatSceneUIUpdate)
       paletteOpen: false,
       paletteQuery: "",
       toasts: [],
@@ -404,7 +388,6 @@ createApp({
     visibleMessages() {
       return this.messages;
     },
-<<<<<<< HEAD
     navGroups() {
       const children = {
         analyze: { label: "analysis tools", items: this.railAnalysisItems },
@@ -505,8 +488,6 @@ createApp({
         };
       });
     },
-=======
->>>>>>> 5ac4e3a (SatSceneUIUpdate)
     currentViewLabel() {
       const match = this.views.find(entry => entry.id === this.view);
       return match ? match.label : this.view;
@@ -520,7 +501,6 @@ createApp({
         / this.liveItems.length;
       return `${(mean * 100).toFixed(1)}%`;
     },
-<<<<<<< HEAD
     liveRows() {
       return this.liveItems.map((item, index) => {
         const top = item.top_k || [];
@@ -621,8 +601,6 @@ createApp({
         weakest: [...present].sort((a, b) => a.f1 - b.f1).slice(0, 3),
       };
     },
-=======
->>>>>>> 5ac4e3a (SatSceneUIUpdate)
     evalProgress() {
       if (!this.evalTotal) return 0;
       return Math.min(100, Math.round((this.evalDone / this.evalTotal) * 100));
@@ -665,12 +643,9 @@ createApp({
       return this.agent.context || null;
     },
     chatFootnote() {
-<<<<<<< HEAD
       return this.chatStatus || "Runs on this Mac · verify important answers";
-=======
       return this.chatStatus
         || "Local inference · follow-up visual observations can be inconsistent; verify them independently";
->>>>>>> 5ac4e3a (SatSceneUIUpdate)
     },
     aoiReviewHint() {
       if (this.aoiReviewStatus) return this.aoiReviewStatus;
@@ -808,12 +783,9 @@ createApp({
     },
   },
   watch: {
-<<<<<<< HEAD
     railActiveKey() {
       this.revealActiveRailItem();
     },
-=======
->>>>>>> 5ac4e3a (SatSceneUIUpdate)
     aoiClassFilter(value) {
       if (this.selectedAoiTile && value !== "all"
         && this.selectedAoiTile.predicted_class !== value) {
@@ -835,13 +807,10 @@ createApp({
         // Each renderer skips charts whose canvas is not mounted, so redraw
         // every chart that has data instead of guessing the visible sub-view.
         nextTick(() => {
-<<<<<<< HEAD
           if (this.liveItems.length) this.renderLiveCharts();
           if (this.evalSummary) this.renderEvalCharts();
-=======
           if (this.itemSource === "eval" && this.evalSummary) this.renderEvalCharts();
           else if (this.liveItems.length) this.renderLiveCharts();
->>>>>>> 5ac4e3a (SatSceneUIUpdate)
         });
       }
     },
@@ -919,17 +888,13 @@ createApp({
       this.setAppearance(this.appearance === "dark" ? "light" : "dark");
     },
     colorFor(label, alpha = 1) {
-<<<<<<< HEAD
       const color = CLASS_COLORS[Math.max(0, CLASS_NAMES.indexOf(label))] || "#4d8ef7";
-=======
       const color = CLASS_COLORS[Math.max(0, CLASS_NAMES.indexOf(label))] || "#7d9fbd";
->>>>>>> 5ac4e3a (SatSceneUIUpdate)
       if (alpha >= 1) return color;
       const hex = color.slice(1);
       const channels = [0, 2, 4].map(index => parseInt(hex.slice(index, index + 2), 16));
       return `rgba(${channels.join(",")},${alpha})`;
     },
-<<<<<<< HEAD
     renderMarkdown(text) {
       return renderMarkdown(text);
     },
@@ -952,13 +917,10 @@ createApp({
           .map(([id, meta]) => ({ id, name: meta.name, summary: "", tools: [], max_tokens: 0 }));
       }
     },
-=======
->>>>>>> 5ac4e3a (SatSceneUIUpdate)
     goTo(viewId) {
       this.view = viewId;
       this.closePalette();
     },
-<<<<<<< HEAD
     revealActiveRailItem() {
       nextTick(() => {
         const active = document.querySelector?.(".rail-subitem.is-active");
@@ -981,8 +943,6 @@ createApp({
         this.goTo("lab");
       }
     },
-=======
->>>>>>> 5ac4e3a (SatSceneUIUpdate)
     selectRunAndOpenLab(runName) {
       this.selectedRun = runName;
       this.view = "lab";
@@ -1088,11 +1048,8 @@ createApp({
     },
     confusionCellStyle(value) {
       const intensity = Math.max(0, Math.min(1, Number(value) || 0));
-<<<<<<< HEAD
       return { backgroundColor: `rgba(77,142,247,${0.05 + intensity * 0.75})` };
-=======
       return { backgroundColor: `rgba(125,159,189,${0.06 + intensity * 0.72})` };
->>>>>>> 5ac4e3a (SatSceneUIUpdate)
     },
     tileColor(tile) {
       if (this.aoiMapMode === "class") {
@@ -1320,13 +1277,10 @@ createApp({
           data: {
             labels,
             datasets: [
-<<<<<<< HEAD
               line("Train loss", history.map(item => item.train_loss), "#4d8ef7", true),
               line("Validation loss", history.map(item => item.val_loss), "#e5a640", false),
-=======
               line("Train loss", history.map(item => item.train_loss), "#7d9fbd", true),
               line("Validation loss", history.map(item => item.val_loss), "#c9a56d", false),
->>>>>>> 5ac4e3a (SatSceneUIUpdate)
             ],
           },
           options: {
@@ -1347,13 +1301,10 @@ createApp({
           data: {
             labels,
             datasets: [
-<<<<<<< HEAD
               line("Validation accuracy", history.map(item => Number(item.val_acc) / 100), "#3fbf86", true),
               line("Validation macro-F1", history.map(item => item.val_macro_f1), "#a48bfa", false),
-=======
               line("Validation accuracy", history.map(item => Number(item.val_acc) / 100), "#78ad92", true),
               line("Validation macro-F1", history.map(item => item.val_macro_f1), "#988fb5", false),
->>>>>>> 5ac4e3a (SatSceneUIUpdate)
             ],
           },
           options: lineOptions,
@@ -1433,19 +1384,13 @@ createApp({
             datasets: [
               {
                 label: "macro-F1", data: runs.map(run => run.macro_f1),
-<<<<<<< HEAD
                 backgroundColor: "rgba(77,142,247,.78)", borderColor: "#4d8ef7", borderWidth: 0, borderRadius: 4,
               },
               {
                 label: "accuracy", data: runs.map(run => run.accuracy),
                 backgroundColor: "rgba(63,191,134,.72)", borderColor: "#3fbf86", borderWidth: 0, borderRadius: 4,
-=======
                 backgroundColor: "rgba(125,159,189,.55)", borderColor: "#7d9fbd", borderWidth: 1, borderRadius: 2,
-              },
-              {
-                label: "accuracy", data: runs.map(run => run.accuracy),
                 backgroundColor: "rgba(120,173,146,.5)", borderColor: "#78ad92", borderWidth: 1, borderRadius: 2,
->>>>>>> 5ac4e3a (SatSceneUIUpdate)
               },
             ],
           },
@@ -1533,7 +1478,6 @@ createApp({
     renderEvalCharts() {
       this.renderEvalChart();
     },
-<<<<<<< HEAD
     matrixCellStyle(value, isDiagonal, rowTotal) {
       if (!value) return {};
       if (isDiagonal) {
@@ -1577,8 +1521,6 @@ createApp({
         + `calibration error ${(stats.ece * 100).toFixed(1)} points. The weakest classes are ${weakest}. `
         + "Which classes does the model confuse and what should I do next?");
     },
-=======
->>>>>>> 5ac4e3a (SatSceneUIUpdate)
     async startNewAnalysis() {
       try {
         await requestJson("/api/agent/context", { method: "DELETE" });
@@ -2192,11 +2134,8 @@ createApp({
         imageLabel: imageLabel || selectedFile?.name || previousImage?.label || "",
       };
       const answer = reactive({
-<<<<<<< HEAD
         role: "assistant", text: "", trace: [], agent: null,
-=======
         role: "assistant", text: "", trace: [],
->>>>>>> 5ac4e3a (SatSceneUIUpdate)
         pending: true,
         streaming: false,
         elapsed: null,

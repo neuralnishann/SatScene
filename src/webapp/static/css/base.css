@@ -10,7 +10,6 @@
  */
 :root {
     color-scheme: dark;
-<<<<<<< HEAD
     --bg: #0b0f15;
     --bg-deep: #080b10;
     --surface: #11161e;
@@ -54,7 +53,6 @@
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
     --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.38);
     --shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.5);
-=======
     --bg: #171717;
     --bg-deep: #121212;
     --surface: #202020;
@@ -75,28 +73,23 @@
     --red: #c57d82;
     --red-soft: rgba(197, 125, 130, 0.12);
     --violet: #9a91b0;
->>>>>>> 5ac4e3a (SatSceneUIUpdate)
     --mono: ui-monospace, "SF Mono", "JetBrains Mono", "IBM Plex Mono", Menlo,
         Consolas, monospace;
     --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
         "Helvetica Neue", sans-serif;
     --radius: 6px;
-<<<<<<< HEAD
     --radius-lg: 10px;
     --rail-w: 248px;
     --rail-w-collapsed: 68px;
-=======
     --radius-lg: 9px;
     --rail-w: 252px;
     --rail-w-collapsed: 76px;
->>>>>>> 5ac4e3a (SatSceneUIUpdate)
     --topbar-h: 56px;
     --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 
 :root[data-theme="light"] {
     color-scheme: light;
-<<<<<<< HEAD
     --bg: #f3f5f9;
     --bg-deep: #eef1f6;
     --surface: #ffffff;
@@ -138,10 +131,8 @@
     --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.05), 0 1px 3px rgba(16, 24, 40, 0.06);
     --shadow-md: 0 6px 18px rgba(16, 24, 40, 0.09);
     --shadow-lg: 0 18px 44px rgba(16, 24, 40, 0.16);
-=======
     --bg: #f5f6f7;
     --bg-deep: #edf0f2;
-    --surface: #ffffff;
     --surface-2: #f9fafb;
     --surface-3: #eef1f4;
     --line: rgba(34, 48, 64, 0.13);
@@ -159,7 +150,6 @@
     --red: #a6545c;
     --red-soft: rgba(166, 84, 92, 0.10);
     --violet: #74698d;
->>>>>>> 5ac4e3a (SatSceneUIUpdate)
 }
 
 *,
@@ -185,11 +175,8 @@ body {
     color: var(--text);
     background-color: var(--bg);
     background-image:
-<<<<<<< HEAD
         radial-gradient(1000px 540px at 90% -18%, rgba(var(--accent-rgb), 0.06), transparent 62%),
-=======
         radial-gradient(1000px 540px at 90% -18%, rgba(91, 119, 148, 0.06), transparent 62%),
->>>>>>> 5ac4e3a (SatSceneUIUpdate)
         linear-gradient(180deg, #1a1a1a, var(--bg));
     background-size: 100% 100%, 100% 100%;
     background-attachment: fixed;
@@ -199,11 +186,8 @@ body {
 }
 
 :root[data-theme="light"] body {
-<<<<<<< HEAD
     background-image: none;
-=======
     background-image: linear-gradient(180deg, #f8f9fa, var(--bg));
->>>>>>> 5ac4e3a (SatSceneUIUpdate)
 }
 
 [v-cloak] {
@@ -251,22 +235,16 @@ svg {
 }
 
 ::selection {
-<<<<<<< HEAD
     background: rgba(var(--accent-rgb), 0.3);
-=======
     background: rgba(125, 159, 189, 0.28);
     color: #fff;
->>>>>>> 5ac4e3a (SatSceneUIUpdate)
 }
 
 /* Scrollbars */
 * {
     scrollbar-width: thin;
-<<<<<<< HEAD
     scrollbar-color: rgba(var(--slate-rgb), 0.3) transparent;
-=======
     scrollbar-color: rgba(174, 190, 207, 0.28) transparent;
->>>>>>> 5ac4e3a (SatSceneUIUpdate)
 }
 
 ::-webkit-scrollbar {
@@ -279,22 +257,16 @@ svg {
 }
 
 ::-webkit-scrollbar-thumb {
-<<<<<<< HEAD
     background: rgba(var(--slate-rgb), 0.22);
-=======
     background: rgba(174, 190, 207, 0.22);
->>>>>>> 5ac4e3a (SatSceneUIUpdate)
     border: 3px solid transparent;
     border-radius: 999px;
     background-clip: content-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-<<<<<<< HEAD
     background: rgba(var(--accent-rgb), 0.42);
-=======
     background: rgba(137, 164, 191, 0.42);
->>>>>>> 5ac4e3a (SatSceneUIUpdate)
     border: 3px solid transparent;
     background-clip: content-box;
 }
