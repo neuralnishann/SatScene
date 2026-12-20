@@ -17,6 +17,7 @@ correctly in GIS software.
 from __future__ import annotations
 
 import csv
+import math
 import re
 import threading
 import time
@@ -310,6 +311,24 @@ def _tile_tensor(window_rgb: np.ndarray) -> np.ndarray:
     return (chw - mean) / std
 
 
+def classify_arrays(predictor, images: list[np.ndarray],
+                    batch_size: int = 16) -> list[dict[str, Any]]:
+    """Scene-classifier prediction for in-memory uint8 RGB crops (same size)."""
+    import torch
+
+    out: list[dict[str, Any]] = []
+    for start in range(0, len(images), batch_size):
+        batch = torch.from_numpy(np.stack([_tile_tensor(image)
+                                           for image in images[start:start + batch_size]]))
+        _raw, calibrated = predictor.probabilities_from_tensor(batch)
+        for row in calibrated.cpu():
+            index = int(row.argmax().item())
+            confidence = float(row[index].item())
+            out.append({"class": predictor.class_names[index], "confidence": confidence,
+                        "low_confidence": confidence < predictor.low_confidence})
+    return out
+
+
 def _class_ids_from_names(names: list[str]) -> dict[str, int]:
     return {name: index for index, name in enumerate(names)}
 
@@ -593,8 +612,17 @@ def fetch_aoi_raster(
     zoom: int | None = None,
     max_tiles: int = 36,
     timeout: float = 20.0,
+    tile_url: str | None = None,
+    attribution: str | None = None,
+    clip: bool = False,
+    max_side: int = 1100,
 ) -> dict[str, Any]:
     """Download satellite tiles for a bbox and write one EPSG:4326 GeoTIFF.
+
+    ``tile_url`` overrides the source with any ``{z}/{y}/{x}`` XYZ template
+    (used for dated Esri Wayback releases). With ``clip=True`` the output
+    covers exactly the requested bbox instead of the whole tile mosaic, so
+    two fetches of one bbox at one zoom are pixel-aligned.
 
     Tiles are fetched from a public XYZ imagery source in Web Mercator,
     mosaicked, reprojected to EPSG:4326 (bilinear), and clipped to the bbox.
@@ -608,7 +636,7 @@ def fetch_aoi_raster(
     from PIL import Image
     from rasterio.transform import from_origin
 
-    if source not in IMAGERY_SOURCES:
+    if tile_url is None and source not in IMAGERY_SOURCES:
         raise GeoEngineError(f"Unknown imagery source {source!r}; "
                              f"available: {sorted(IMAGERY_SOURCES)}")
     zoom = zoom or zoom_for_bbox(west, south, east, north, max_tiles)
@@ -618,17 +646,32 @@ def fetch_aoi_raster(
     n = 2 ** zoom
     res = 40075016.686 / (n * 256)
 
+    from concurrent.futures import ThreadPoolExecutor
+
     canvas = np.zeros((len(y_range) * 256, len(x_range) * 256, 3), dtype=np.uint8)
-    fetched = failed = 0
-    for row_index, ty in enumerate(y_range):
-        for col_index, tx in enumerate(x_range):
-            tx = tx % n
-            url = IMAGERY_SOURCES[source].format(z=zoom, x=tx, y=ty)
+    template = tile_url or IMAGERY_SOURCES[source]
+    session = requests.Session()
+    session.headers["User-Agent"] = _NOMINATIM_USER_AGENT
+
+    def download(job):
+        row_index, col_index, tx, ty = job
+        url = template.format(z=zoom, x=tx % n, y=ty)
+        for _attempt in range(2):
             try:
-                response = requests.get(url, timeout=timeout)
+                response = session.get(url, timeout=timeout)
                 response.raise_for_status()
                 tile = np.asarray(Image.open(io.BytesIO(response.content)).convert("RGB"))
+                return row_index, col_index, tile
             except Exception:
+                continue
+        return row_index, col_index, None
+
+    jobs = [(ri, ci, tx, ty) for ri, ty in enumerate(y_range)
+            for ci, tx in enumerate(x_range)]
+    fetched = failed = 0
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for row_index, col_index, tile in pool.map(download, jobs):
+            if tile is None or tile.shape[:2] != (256, 256):
                 failed += 1
                 continue
             fetched += 1
@@ -653,7 +696,17 @@ def fetch_aoi_raster(
                                         y_top - canvas.shape[0] * res,
                                         x_left + canvas.shape[1] * res, y_top),
     )
-    scale = max(dst_w, dst_h) / 1100
+    if clip:
+        x_res, y_res = dst_transform.a, -dst_transform.e
+        dst_w = max(1, int(round((east - west) / x_res)))
+        dst_h = max(1, int(round((north - south) / y_res)))
+        scale = max(dst_w, dst_h) / max_side
+        if scale > 1:
+            dst_w, dst_h = max(1, int(dst_w / scale)), max(1, int(dst_h / scale))
+        dst_transform = rasterio.transform.from_bounds(west, south, east, north, dst_w, dst_h)
+        scale = 1.0
+    else:
+        scale = max(dst_w, dst_h) / max_side
     if scale > 1:
         dst_w, dst_h = int(dst_w / scale), int(dst_h / scale)
         dst_transform = rasterio.transform.from_bounds(
@@ -681,8 +734,14 @@ def fetch_aoi_raster(
     return {
         "path": str(output_path),
         "source": source,
-        "attribution": SOURCE_ATTRIBUTION[source],
+        "attribution": attribution or SOURCE_ATTRIBUTION.get(source, source),
         "zoom": zoom,
+        # true ground resolution of the source tiles (the output may be resampled)
+        "native_gsd_m": round(40075016.686 * math.cos(math.radians((south + north) / 2))
+                              / (256 * 2 ** zoom), 3),
+        "width": dst_w,
+        "height": dst_h,
+        "clipped": clip,
         "tiles_fetched": fetched,
         "tiles_failed": failed,
         "bounds": [west, south, east, north],

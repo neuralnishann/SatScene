@@ -5,7 +5,11 @@
 <h1>SatScene: Seeing Scenes from Above via Pretrained Deep Learning for Satellite Scene Recognition</h1>
 
 **S M Gazzali Arafat Nishan**<br>
-*Faculty of Computer Science, National Reserach University of Higher School of Economics, HSE University, Moscow, Russia*
+*Faculty of Computer Science, National Research University Higher School of Economics (HSE University), Moscow, Russia*
+
+<br>
+
+**HW1** scene classification with three pretrained backbones &nbsp;→&nbsp; **HW2** SatScene Studio, a local geospatial workspace with ten on-device AI agents
 
 <br>
 
@@ -14,10 +18,12 @@
 [<img alt="Python 3.10 or later" src="https://img.shields.io/badge/python-%3E%3D3.10-yellow">](pyproject.toml)
 [<img alt="1,000 images and 14 classes" src="https://img.shields.io/badge/dataset-1%2C000%20images%20%7C%2014%20classes-purple">](#2-dataset-and-label-construction)
 [<img alt="Three pretrained model backbones" src="https://img.shields.io/badge/models-3%20backbones-blueviolet">](#32-model-comparison)
-[<img alt="RGB image classification" src="https://img.shields.io/badge/input-RGB%20images-orange">](#1-project-scope)
+[<img alt="Ten local AI agent roles" src="https://img.shields.io/badge/agents-10%20local%20roles-black">](#13-ai-agent-architecture)
+[<img alt="Qwen2.5-VL on Apple MLX" src="https://img.shields.io/badge/local%20AI-Qwen2.5--VL%20%C2%B7%20MLX-black">](#14-how-the-agents-think-and-run-locally)
+[<img alt="Geospatial inputs" src="https://img.shields.io/badge/geodata-GeoJSON%20%C2%B7%20SHP%20%C2%B7%20KML%20%C2%B7%20GeoTIFF-orange">](#16-map-workspace-and-geospatial-data-pipeline)
 [<img alt="Pytest test suite" src="https://img.shields.io/badge/tests-pytest%20suite-success">](#85-run-the-applications-and-tests)
 [<img alt="Citation metadata" src="https://img.shields.io/badge/citation-CFF-informational">](CITATION.cff)
-[<img alt="Quick start" src="https://img.shields.io/badge/quick%20start-install%20%26%20run-007ec6">](#85-run-the-applications-and-tests)
+[<img alt="Quick start" src="https://img.shields.io/badge/quick%20start-install%20%26%20run-007ec6">](#81-environment)
 [<img alt="Experimental results" src="https://img.shields.io/badge/results-model%20comparison-6f42c1">](#5-results)
 [<img alt="Algorithms and methods" src="https://img.shields.io/badge/methods-algorithms%20%26%20math-0052cc">](#34-algorithm-pseudocode-and-implementation-correspondence)
 [<img alt="Project documentation" src="https://img.shields.io/badge/docs-guides%20%26%20setup-008672">](#project-documentation)
@@ -28,60 +34,113 @@
 
 ## Abstract
 
-SatScene is research software for image-level scene classification in overhead RGB
-imagery. It converts object-detection annotations into image-level targets, fine-tunes
-pretrained classifiers, evaluates selected checkpoints, and exposes ranked predictions
-through a shared inference engine, local analyst applications, and command-line tools.
-The newer FastAPI-backed SatScene Studio adds an HTTP API and single-page interface,
-with DuckDB persistence for geospatial sessions and analyst review; the Streamlit
-Workbench remains available as a separate interface. We compare ConvNeXtV2-Tiny,
-SwinV2-Tiny, and DINOv2 ViT-S/14 on a 1,000-image, 14-class dataset. ConvNeXtV2-Tiny
-achieves 80.0% validation accuracy
-and 0.799 macro-F1 in its recorded run, with the three backbones finishing within
-78–80% validation accuracy under per-run optimizer settings. Each backbone was
-trained once with one seed;
-these results do not establish a stable ranking or geographic generalization. The
-repository provides the code, configurations, metrics, and documentation needed to
-inspect the project-scale workflow. Exact reproduction additionally requires the
-matching dataset, checkpoints, and software environment, which are not fully archived.
+SatScene is research software for understanding overhead imagery, built in two stages.
+**HW1** converts object-detection annotations into image-level scene labels for a
+1,000-image, 14-class dataset and compares three pretrained classifiers: ConvNeXtV2-Tiny,
+SwinV2-Tiny and DINOv2 ViT-S/14. ConvNeXtV2-Tiny leads the recorded runs with 80.0%
+validation accuracy and 0.799 macro-F1, and 88.0% test accuracy. **HW2** turns that
+classifier into **SatScene Studio**, a local geospatial workspace. An analyst can draw
+any area on a satellite map and get its place name, land-cover profile, object counts and
+severity-ranked flags; compare two dated imagery releases with pixel-level change
+measured in km²; inspect GeoJSON, Shapefile, KML, GPX, CSV and GeoTIFF files; and ask
+ten AI agent roles to explain the results. All ten roles are served by one
+Qwen2.5-VL-7B vision-language model running on Apple silicon through MLX, and each role
+answers only from the evidence it is allowed to see. Each HW1 backbone was trained once
+with one seed, so the results do not establish a stable ranking or geographic
+generalization, and Studio outputs are screening evidence for an analyst, not verified
+ground truth.
 
 **Keywords —** remote sensing; satellite imagery; scene classification; transfer
-learning; ConvNeXt; Swin Transformer; DINOv2; decision support
+learning; ConvNeXt; Swin Transformer; DINOv2; change detection; object detection;
+vision-language models; on-device AI agents; decision support
 
 **Dataset provenance:** [source and export details](resources/README.md) ·
-**Software citation:** [CITATION.cff](CITATION.cff)
+**Software citation:** [CITATION.cff](CITATION.cff) ·
+**Slides:** [HW1 → HW2 presentation](presentation/presentation.tex)
 
 ## Contents
 
+- [Project status: what is done so far](#project-status-what-is-done-so-far)
 - [1. Project scope](#1-project-scope)
+  - [1.1 Solution architecture](#11-solution-architecture)
+  - [1.2 End-to-end pipeline](#12-end-to-end-pipeline)
+  - [1.3 AI agent architecture](#13-ai-agent-architecture)
+  - [1.4 How the agents think and run locally](#14-how-the-agents-think-and-run-locally)
+  - [1.5 Studio interface design system](#15-studio-interface-design-system)
+  - [1.6 Map workspace and geospatial data pipeline](#16-map-workspace-and-geospatial-data-pipeline)
 - [2. Dataset and label construction](#2-dataset-and-label-construction)
 - [3. Methods](#3-methods)
-- [3.4 Algorithm pseudocode and implementation correspondence](#34-algorithm-pseudocode-and-implementation-correspondence)
+  - [3.4 Algorithm pseudocode and implementation correspondence](#34-algorithm-pseudocode-and-implementation-correspondence)
 - [4. Experimental protocol](#4-experimental-protocol)
 - [5. Results](#5-results)
+  - [5.6 HW2 system demonstration](#56-hw2-system-demonstration)
 - [6. Discussion](#6-discussion)
 - [7. Limitations](#7-limitations)
 - [8. Reproducibility and use](#8-reproducibility-and-use)
-- [8.5 Run the applications and tests](#85-run-the-applications-and-tests)
+  - [8.1 Environment](#81-environment)
+  - [8.5 Run the applications and tests](#85-run-the-applications-and-tests)
+  - [8.6 Docker deployment](#86-docker-deployment)
 - [9. Software and archive contents](#9-software-and-archive-contents)
 - [References and licenses](#references-and-licenses)
 
+## Project status: what is done so far
+
+The project is complete through HW2. Every item below is implemented, runs locally and
+is covered by the automated test suite (274 Python tests plus a JavaScript frontend
+test, all passing).
+
+| Stage | Deliverable | Status | Where |
+|---|---|---|---|
+| HW1 | Dataset download, split audit and duplicate check | Done | [`scripts/`](scripts/), `runs/comparison/dataset_audit/` |
+| HW1 | YOLO annotations → one scene label per image (dominant object) | Done | [`labels.py`](src/satscene/labels.py), [§2](#2-dataset-and-label-construction) |
+| HW1 | Fine-tuning and comparison of ConvNeXtV2-Tiny, SwinV2-Tiny, DINOv2 ViT-S/14 | Done | [`notebooks/`](notebooks/), [`configs/comparison/`](configs/comparison/), `runs/<model>/` |
+| HW1 | Validation and test evaluation, calibration, per-class diagnostics, McNemar | Done | [§5](#5-results), `runs/comparison/` |
+| HW1 | Shared inference engine, batch/tiles CLIs, Grad-CAM, model cards, Gradio app | Done | [`engine.py`](src/satscene/engine.py), [`registry.py`](src/satscene/registry.py) |
+| HW2 | SatScene Studio: FastAPI backend, Vue single-page app, enterprise UI, light/dark themes | Done | [`webserver.py`](src/satscene/webserver.py), [`src/webapp/static/`](src/webapp/static/) |
+| HW2 | **Map area**: analyse any area drawn on a satellite map | Done | [`areaintel.py`](src/satscene/areaintel.py), [`geo.py`](src/satscene/geo.py) |
+| HW2 | **Date compare**: pixel change in km² between two dated imagery releases | Done | [`areaintel.py`](src/satscene/areaintel.py) |
+| HW2 | **Object counts**: vehicles, aircraft, ships, storage tanks, courts and pools (YOLO11s-OBB) | Done | [`areaintel.py`](src/satscene/areaintel.py), `models/detectors/` |
+| HW2 | **Geodata**: GeoJSON, Shapefile, KML, GPX, CSV, GeoTIFF/COG; NDVI, NDWI, NDBI | Done | [`geodata.py`](src/satscene/geodata.py) |
+| HW2 | **Flags**: urban, water, vegetation, agriculture, hazard, change and data-quality screening | Done | [`areaintel.py`](src/satscene/areaintel.py) |
+| HW2 | **Ten local AI agents** on Qwen2.5-VL with a deterministic router and grounded tools | Done | [`agents.py`](src/satscene/agents.py), [`agentic.py`](src/satscene/agentic.py) |
+| HW2 | Live classify review queue; dataset eval with κ, ECE, reliability and confusion heatmap | Done | [`app.js`](src/webapp/static/app.js) |
+| HW2 | Presentation of the HW1 → HW2 work | Done | [`presentation/`](presentation/) |
+| Next | Repeated seeds, georeferenced retraining with a water class, agent-answer benchmark | Planned | [§7](#7-limitations) |
+
+### From HW1 to HW2 at a glance
+
+| HW1 limitation | HW2 capability |
+|---|---|
+| One label per image, no location | Classify every tile of a real map area and draw the result on the map |
+| No notion of time | Compare two dated satellite releases and measure pixel change in km² |
+| Scene classes only | Count objects: ships, planes, vehicles, storage tanks, pools and courts |
+| JPEG input only | Read GeoJSON, Shapefile, KML, GPX, CSV and GeoTIFF/COG files |
+| Numbers need an expert to interpret | Ten local agents explain the recorded results in plain language |
+| Accuracy only | Calibration, Cohen's κ, review queue, selective accuracy and confusion heatmap |
+
 ## 1. Project scope
 
-SatScene studies image-level land-use scene classification using a small remote-sensing
-dataset. The complete workflow is: obtain and inspect the supplied data; derive
-single-image targets from YOLO annotations; prepare RGB inputs; fine-tune and select
-models using validation data; evaluate selected checkpoints; and expose image-level
-predictions through local decision-support interfaces. The repository has two training
-workflows: the notebook's three-backbone scientific comparison and the configurable
-package trainer. Their settings and checkpoints are separate and should not be confused.
+SatScene has two layers, built in two stages:
 
-The supplied images are ordinary JPEGs without coordinates, a coordinate reference
-system, geotransforms, or multispectral bands, so the benchmark experiments analyze
-image appearance only and cannot evaluate geographic generalization. Separately, the
-Workbench and Studio can classify georeferenced GeoTIFFs or fetched RGB imagery and
-export mapped results. They do not calculate NDVI, read elevation data, or execute
-their advisory follow-up suggestions.
+- **Model layer (HW1).** Image-level land-use scene classification on a small
+  remote-sensing dataset: obtain and inspect the data; derive single-image targets from
+  YOLO annotations; prepare RGB inputs; fine-tune and select models on validation data;
+  evaluate the selected checkpoints; and serve ranked, calibrated predictions through a
+  shared inference engine. The repository has two training workflows, the notebook's
+  three-backbone scientific comparison and the configurable package trainer. Their
+  settings and checkpoints are separate and should not be confused.
+- **System layer (HW2).** SatScene Studio puts the selected classifier to work on real
+  geography: areas drawn on a satellite map, dated imagery releases, uploaded GIS files
+  and object detection. Ten local AI agent roles explain the results
+  ([§1.3](#13-ai-agent-architecture)–[§1.4](#14-how-the-agents-think-and-run-locally)).
+
+The HW1 benchmark images are ordinary JPEGs without coordinates, a coordinate reference
+system, geotransforms or multispectral bands. The benchmark experiments therefore
+analyse image appearance only and cannot evaluate geographic generalization. Studio's
+geospatial features work on georeferenced inputs instead: fetched map imagery, uploaded
+GeoTIFFs (including NDVI, NDWI and NDBI when the bands exist) and vector layers. These
+are product capabilities demonstrated in [§5.6](#56-hw2-system-demonstration), not
+results measured by the HW1 benchmark.
 
 ### Project contributions and scope
 
@@ -95,18 +154,30 @@ new neural-network architecture or a new satellite dataset:
 3. It records validation and test metrics, class-level diagnostics, and implementation
    references, while stating the limits of one-seed evaluation on proxy labels.
 4. It connects trained classifiers to a shared inference engine, browser applications,
-   command-line tools, geospatial workflows, and auditable analyst review. Suggestions
-   and AI-generated narratives are advisory, not automated GIS actions.
+   command-line tools, geospatial workflows, and auditable analyst review.
+5. It adds a local geospatial analysis layer: area profiling, two-date pixel change with
+   confirmed class transitions, object counting at checked ground resolution, readers
+   for common GIS formats, and severity-ranked screening flags.
+6. It designs a multi-agent layer in which one local vision-language model takes ten
+   roles, each limited to the evidence it needs. Answers are grounded in recorded
+   numbers, and nothing the analyst asks or uploads leaves the computer.
 
 The results are a project-scale baseline, not a claim of state-of-the-art performance.
+Suggestions, flags and AI-generated answers are advisory, not automated GIS actions.
 The benchmark dataset and pretrained weights are third-party resources; this project
 does not claim ownership of them.
 
 ### 1.1 Solution architecture
 
 SatScene has two model-development paths, one shared inference layer, three application
-interfaces, and an optional vision-language analyst. The diagram shows how imagery and
-model evidence move through the system, from dataset preparation to human review.
+interfaces, and an on-device multi-agent AI layer built on one local vision-language
+model. The diagram shows how imagery and model evidence move through the system, from
+dataset preparation to human review. [§1.2](#12-end-to-end-pipeline) walks through the
+pipeline stage by stage, [§1.3](#13-ai-agent-architecture) details the agent layer,
+[§1.4](#14-how-the-agents-think-and-run-locally) explains how the agents reason and run
+on the local computer, [§1.5](#15-studio-interface-design-system) covers the Studio
+interface and [§1.6](#16-map-workspace-and-geospatial-data-pipeline) the map workspace
+and geospatial data pipeline.
 
 ```mermaid
 flowchart TB
@@ -132,9 +203,11 @@ flowchart TB
         PREDICTOR["ScenePredictor<br/>preprocess · infer · calibrate"]
         REPORT["Prediction report<br/>top-3 scores · confidence · review flag"]
         DETECTOR["YOLO scene detector<br/>candidate boxes + labels"]
+        OBJECTS["YOLO11 OBB object counter<br/>DOTA: vehicles · aircraft · ships<br/>tanks · courts · pools"]
 
         REGISTRY --> PREDICTOR --> REPORT
         DETECTOR
+        OBJECTS
     end
 
     CLS_CKPT --> REGISTRY
@@ -145,7 +218,10 @@ flowchart TB
         direction LR
         CLI["CLI / batch<br/>inference"]
         WORKBENCH["Streamlit Workbench<br/>batch · GeoTIFF · maps · review"]
-        STUDIO["FastAPI Studio<br/>classification · AOI · comparison · detection"]
+        STUDIO["FastAPI Studio<br/>classification · map areas · date compare<br/>geodata · detection"]
+        INTEL["Area intelligence<br/>land-cover profile · pixel change<br/>programme flags · reverse geocode"]
+        GEODATA["Geodata readers<br/>GeoJSON · Shapefile · KML · GPX<br/>CSV · GeoTIFF/COG"]
+        IMAGERY[("Esri World Imagery<br/>+ dated Wayback releases")]
         WEBUI["Studio web interface<br/>analysis · dashboard · analyst chat"]
         GEODB[("DuckDB<br/>sessions · tile predictions<br/>analyst corrections")]
         GEO["Geospatial outputs<br/>GeoJSON · map layers · AOI summaries"]
@@ -154,41 +230,52 @@ flowchart TB
         STUDIO <--> GEODB
         STUDIO --> GEO
         WORKBENCH --> GEO
+        IMAGERY --> STUDIO
+        STUDIO --> INTEL
+        STUDIO --> GEODATA
     end
 
     PREDICTOR --> CLI
     PREDICTOR --> WORKBENCH
     PREDICTOR --> STUDIO
     DETECTOR --> STUDIO
+    OBJECTS --> STUDIO
     REPORT --> STUDIO
 
-    %% ── 04. Natural-language analyst ───────────────────────────────
-    subgraph ANALYST["04  SATELLITE IMAGERY ANALYST"]
+    %% ── 04. On-device multi-agent AI ───────────────────────────────
+    subgraph ANALYST["04  ON-DEVICE MULTI-AGENT AI"]
         direction LR
-        SELECTED["User selects image,<br/>classified result or AOI tile"]
+        QUESTION["User message<br/>optional image · optional pinned agent"]
+        ROUTER["Agent router<br/>deterministic intent scoring"]
+        AGENTS["Ten agent roles<br/>assistant · area · change · detection<br/>raster · vector · risk · model · vision · report"]
+        TOOLKIT["Analysis toolkit<br/>role-scoped tool allow-lists"]
         RESOLVER["Managed image resolver<br/>server-side image reference"]
-        EVIDENCE["Evidence assembly"]
-        VISUAL["Visual evidence<br/>image pixels + visible patterns"]
         CLASS_EVIDENCE["Classifier evidence<br/>predicted class + top-k scores"]
         DET_EVIDENCE["Detection evidence<br/>YOLO labels + pixel boxes"]
-        AOI_EVIDENCE["Session context<br/>class mix · confidence · flags<br/>change summary · run metadata"]
-        QWEN["Qwen2.5-VL-7B-Instruct<br/>local MLX vision-language model"]
-        ANSWER["Analyst response<br/>observations · model findings<br/>uncertainty · caveats"]
+        AOI_EVIDENCE["Session & run evidence<br/>class mix · flags · change<br/>recipes · metrics · audit"]
+        AREA_EVIDENCE["Area & data evidence<br/>place · objects · pixel change<br/>flags · raster/vector summaries"]
+        QWEN["Qwen2.5-VL-7B-Instruct<br/>local MLX model, one worker thread"]
+        ANSWER["Streamed Markdown answer<br/>agent · routing reason · tool trace"]
         HUMAN["Human verification<br/>and decision"]
 
-        SELECTED --> RESOLVER --> VISUAL
-        VISUAL --> EVIDENCE
-        CLASS_EVIDENCE --> EVIDENCE
-        DET_EVIDENCE --> EVIDENCE
-        AOI_EVIDENCE --> EVIDENCE
-        EVIDENCE --> QWEN --> ANSWER --> HUMAN
+        QUESTION --> ROUTER --> AGENTS
+        AGENTS --> TOOLKIT
+        RESOLVER --> QWEN
+        CLASS_EVIDENCE --> TOOLKIT
+        DET_EVIDENCE --> TOOLKIT
+        AOI_EVIDENCE --> TOOLKIT
+        AREA_EVIDENCE --> TOOLKIT
+        TOOLKIT --> QWEN
+        AGENTS --> QWEN --> ANSWER --> HUMAN
     end
 
-    WEBUI --> SELECTED
+    WEBUI --> QUESTION
     STUDIO --> RESOLVER
     REPORT --> CLASS_EVIDENCE
     DETECTOR --> DET_EVIDENCE
     GEODB --> AOI_EVIDENCE
+    INTEL --> AREA_EVIDENCE
+    GEODATA --> AREA_EVIDENCE
 
     %% ── Visual grouping ────────────────────────────────────────────
     classDef data fill:#e8f1ff,stroke:#4779b8,color:#142b45,stroke-width:1.2px
@@ -198,9 +285,9 @@ flowchart TB
     classDef human fill:#fce8ec,stroke:#c65d73,color:#4b1f2a,stroke-width:1.2px
 
     class DATA,LABELS,SPLITS,CLS_CKPT,DET_CKPT data
-    class CLASSIFIERS,REGISTRY,PREDICTOR,REPORT,DETECTOR,DET_TRAIN model
-    class CLI,WORKBENCH,STUDIO,WEBUI,GEODB,GEO service
-    class SELECTED,RESOLVER,EVIDENCE,VISUAL,CLASS_EVIDENCE,DET_EVIDENCE,AOI_EVIDENCE,QWEN,ANSWER analyst
+    class CLASSIFIERS,REGISTRY,PREDICTOR,REPORT,DETECTOR,DET_TRAIN,OBJECTS model
+    class CLI,WORKBENCH,STUDIO,WEBUI,GEODB,GEO,INTEL,GEODATA,IMAGERY service
+    class QUESTION,ROUTER,AGENTS,TOOLKIT,RESOLVER,CLASS_EVIDENCE,DET_EVIDENCE,AOI_EVIDENCE,AREA_EVIDENCE,QWEN,ANSWER analyst
     class HUMAN human
 ```
 
@@ -208,80 +295,408 @@ flowchart TB
 
 | Runtime | What runs there | Limitation |
 |---|---|---|
-| Native Apple Silicon macOS | FastAPI Studio, local MLX runtime, Qwen2.5-VL vision chat | Requires the configured MLX model and local model weights. |
+| Native Apple Silicon macOS | FastAPI Studio, local MLX runtime, Qwen2.5-VL multi-agent chat | Requires the `[local-ai]` extra (`mlx-lm`, `mlx-vlm`) and local model weights in `models/`. |
+| Any Studio runtime with internet | Map basemaps, Esri World Imagery and Wayback fetches, Nominatim place search and reverse geocoding | Imagery and place names come from public services; analysis, models and agents still run locally. |
 | Docker Compose | CPU-based FastAPI Studio and shared application APIs | MLX/Qwen is not included in the Linux container. |
 
-**How the analyst assembles evidence:** Studio resolves an uploaded or selected image
-using a managed server-side reference. Qwen receives the image together with available
-classifier scores, detector outputs, and a compact snapshot of the active session.
-These are kept as distinct evidence types. Aggregate AOI statistics are not assumed
-to describe an individual image, and model predictions are not treated as ground truth.
-The response is advisory and the analyst remains responsible for verification.
+**How the agents assemble evidence:** every chat message is first routed to one agent
+role (§1.3). The general assistant receives only the conversation, so it can answer any
+question directly. The analyst roles receive only the evidence their role allows:
+classifier scores, detector outputs, a compact snapshot of the active session, or the
+recorded run artifacts. An attached image is resolved through a managed server-side
+reference and seen by the model in the same generation. These are kept as distinct
+evidence types. Aggregate AOI statistics are not assumed to describe an individual
+image, and model predictions are not treated as ground truth. Every response is
+advisory and the analyst remains responsible for verification.
 
 **Dataset and model distinction:** The image-level classifier is trained using
 dominant-object proxy labels derived from YOLO annotations. The separately trained
 YOLO detector predicts annotated regions. Detector boxes are not a complete inventory
 of physical objects, and neither model output is verified ground truth.
 
-### Docker Studio quick start
+### 1.2 End-to-end pipeline
 
-Start Docker Desktop or the Docker Engine, then run this from the repository root:
+The current pipeline has four stages. Stage 1 is the HW1 model work. Stages 2–4 are the
+HW2 system that runs inside Studio on the analyst's computer.
 
-```bash
-APP_UID="$(id -u)" docker compose up --build
+```mermaid
+flowchart LR
+    subgraph S1["1 · Build the models (HW1)"]
+        direction TB
+        A1["Kaggle / Roboflow<br/>YOLO export"] --> A2["Dominant-object<br/>scene labels"] --> A3["Fine-tune three<br/>backbones"] --> A4["Select on val macro-F1<br/>+ temperature calibration"]
+    end
+    subgraph S2["2 · Bring in data (HW2)"]
+        direction TB
+        B1["Map area<br/>drawn or searched"]
+        B2["Dated Wayback<br/>release"]
+        B3["GIS file<br/>vector or raster"]
+        B4["Images or a<br/>labelled split"]
+    end
+    subgraph S3["3 · Analyse locally"]
+        direction TB
+        C1["Tile classification<br/>ConvNeXtV2-Tiny"]
+        C2["Object counts<br/>YOLO11s-OBB"]
+        C3["Pixel change +<br/>confirmed transitions"]
+        C4["Raster / vector<br/>summaries, indices"]
+        C5["Area profile<br/>+ severity-ranked flags"]
+    end
+    subgraph S4["4 · Store and explain"]
+        direction TB
+        D1[("DuckDB<br/>session")] --> D2["Agent router<br/>→ one of ten roles"] --> D3["Qwen2.5-VL<br/>on MLX"] --> D4["Analyst review,<br/>exports, reports"]
+    end
+    A4 --> C1
+    B1 --> C1
+    B1 --> C2
+    B2 --> C3
+    B3 --> C4
+    B4 --> C1
+    C1 --> C5
+    C2 --> C5
+    C3 --> C5
+    C4 --> D1
+    C5 --> D1
 ```
 
-Open [http://127.0.0.1:8000](http://127.0.0.1:8000). Compose binds the port to
-localhost only, so other machines cannot access it by default. Press `Ctrl+C` to
-stop the foreground service, or use `docker compose down` from another terminal.
-Studio is intended for trusted local use and does not authenticate individual
-users; do not publish the port to a network or expose it through a remote proxy.
-The image runs as a non-root user; `APP_UID` lets it write to the host-mounted
-`runs/` directory. The `data/` mount is read-only. The container filesystem is
-read-only except for `/tmp` and the `runs/` mount.
-The container serves CPU-based Studio; put at least one classifier checkpoint
-under `runs/` before using model inference. The default Linux image does not
-include MLX/Qwen chat or the optional YOLO detection dependency.
+| # | Stage | What happens | Code | Output |
+|---|---|---|---|---|
+| 1 | Data and labels | Parse YOLO boxes and polygons, assign the dominant class, audit splits and duplicates | [`labels.py`](src/satscene/labels.py), [`data.py`](src/satscene/data.py), [`audit_split_duplicates.py`](scripts/audit_split_duplicates.py) | Train / valid / test image lists |
+| 2 | Training | Fine-tune each backbone and select on validation macro-F1; run diagnostics record a calibration temperature | [`train.py`](src/satscene/train.py), [notebook](notebooks/GIS_project_original.ipynb) | `runs/<model>/best_model.pth` + metrics |
+| 3 | Inference engine | Discover runs, preprocess, predict top-3, apply the recorded temperature, flag low confidence | [`registry.py`](src/satscene/registry.py), [`engine.py`](src/satscene/engine.py) | Prediction report per image or tile |
+| 4 | Imagery and data intake | Fetch Esri tiles in parallel and clip them to the drawn box; read vector and raster files and reproject them to WGS84 | [`geo.py`](src/satscene/geo.py), [`geodata.py`](src/satscene/geodata.py) | Clipped GeoTIFF, WGS84 layers |
+| 5 | Area intelligence | Classify tiles, count objects, profile land cover, measure change, raise flags | [`areaintel.py`](src/satscene/areaintel.py) | Area profile, object counts, change map, flags |
+| 6 | Persistence | Store sessions, tile predictions and analyst corrections | [`geodb.py`](src/satscene/geodb.py) | `runs/geo.duckdb` |
+| 7 | Agents | Route the question, gather the role's evidence, generate with Qwen | [`agents.py`](src/satscene/agents.py), [`agentic.py`](src/satscene/agentic.py) | Streamed, grounded answer with a tool trace |
+| 8 | Interface | Serve the Studio pages, map, charts and downloads | [`webserver.py`](src/satscene/webserver.py), [`src/webapp/static/`](src/webapp/static/) | Studio in a browser or native window |
 
-The base image is pinned by digest and Python dependencies are hash-locked in
-`requirements-docker.lock`. Regenerate the dependency lock after editing
-`requirements-docker.in` or `pyproject.toml`:
+### 1.3 AI agent architecture
 
-```bash
-uv pip compile pyproject.toml requirements-docker.in --extra studio \
-  --python-version 3.12 --universal --generate-hashes --torch-backend cpu \
-  --output-file requirements-docker.lock
+Studio runs **one** local model — Qwen2.5-VL-7B-Instruct (4-bit, MLX) — but gives it
+one of ten **agent roles** per message. A role fixes the system prompt, which tools
+may supply evidence, whether the active session is visible, how much history is kept,
+and the answer budget. Six roles are *data agents* that each own one kind of
+geospatial evidence (map areas, change, objects, rasters, vectors, flags). This keeps
+general questions fast and unconstrained while project questions stay grounded in
+recorded numbers. The registry and router live in
+[`src/satscene/agents.py`](src/satscene/agents.py); the conversation loop and tools in
+[`src/satscene/agentic.py`](src/satscene/agentic.py).
+
+```mermaid
+flowchart LR
+    MSG["User message<br/>+ optional image<br/>+ optional pinned agent"] --> PIN{"Agent pinned<br/>in the chat?"}
+    CTX[("Loaded data context<br/>area · change · objects<br/>raster/vector + field names")] -.-> SCORE
+    PIN -- yes --> ROLE
+    PIN -- no --> IMG{"Image<br/>attached?"}
+    IMG -- yes --> VISION
+    IMG -- no --> REP{"Report<br/>requested?"}
+    REP -- yes --> REPORTER
+    REP -- no --> SCORE["Score every analyst<br/>specific phrases ×2 · generic words ×1<br/>only with a data reference or loaded data"]
+    SCORE -- "no signal" --> ASSIST
+    SCORE -- "highest score" --> DATA
+
+    subgraph ROLE["Agent roles"]
+        ASSIST["General assistant<br/>question only"]
+        subgraph DATA["Data & analysis agents"]
+            AREA["Area & scene analyst"]
+            CHANGE["Change detection analyst"]
+            DETECT["Object detection analyst"]
+            RASTER["Raster data analyst"]
+            VECTOR["Vector data analyst"]
+            RISK["Risk & flags officer"]
+            MODEL["Model & data analyst"]
+        end
+        VISION["Vision analyst<br/>image + session context"]
+        REPORTER["Report writer<br/>all core tools"]
+    end
+
+    ROLE --> QWEN["Qwen2.5-VL · MLX<br/>single owner thread"] --> OUT["Streamed answer<br/>agent badge · routing reason · tool trace"]
+
+    classDef agent fill:#eef4ff,stroke:#1f6feb,color:#0f1a2b
+    classDef ai fill:#f1ecff,stroke:#6d4fd8,color:#21124a
+    class ASSIST,AREA,CHANGE,DETECT,RASTER,VECTOR,RISK,MODEL,VISION,REPORTER agent
+    class QWEN,OUT,CTX ai
 ```
 
-The three classifier checkpoints are stored under
-`runs/convnextv2_tiny/`, `runs/swinv2_tiny_window8/`, and
-`runs/dinov2_vit_small/`. The detector checkpoint is a separate
-`runs/detector/scene/weights/best.pt` YOLO model; it predicts object boxes and is
-not a fourth scene-classification backbone. The current local
-`models/qwen2.5-vl-7b-instruct-4bit/` directory contains the optional Qwen
-vision-language assistant, not a classifier. Model weights and the dataset are
-local assets and are not baked into the Docker image or published in Git.
+| Agent | Answers | Evidence it may receive | Budget |
+|---|---|---|---|
+| **General assistant** | Any question: code, maths, science, writing, GIS and ML concepts | None — only the question and recent conversation | 1,200 |
+| **Area & scene analyst** | *What is this area?* Place, size, land-cover groups, scene classes, confidence, tiles to verify | Session digest; `area_profile`, `overview`, `class_mix`, `tile_details`, `verify_candidates`, `confidence_stats`, `object_counts`, `area_flags`; **the area preview image** (Qwen looks at the area itself) | 420 |
+| **Change detection analyst** | What changed between two dates and where | `pixel_change` (changed share and km², change types, hotspots, capture dates), `change`, `object_changes`, `area_flags` | 450 |
+| **Object detection analyst** | How many vehicles, aircraft, ships, storage tanks, courts or pools; density per km² | `object_counts` (counts, densities, ground resolution check, example locations), `object_changes` | 380 |
+| **Raster data analyst** | Any loaded GeoTIFF/COG: CRS, footprint, pixel size, bands, statistics, NDVI/NDWI/NDBI | `dataset_info`, `band_stats`, `spectral_index` | 450 |
+| **Vector data analyst** | Any loaded GeoJSON, Shapefile, KML, GPX or CSV layer: features, areas, lengths, attributes | `dataset_info`, `attribute_profile` (field named in the question), `feature_lookup` | 450 |
+| **Risk & flags officer** | Which programme flags need attention first, and how to verify them | `area_flags`, `program_flags`, `area_profile`, `object_counts`, `pixel_change`, `verify_candidates` | 450 |
+| **Model & data analyst** | Training recipes and history, validation/test metrics, per-class scores, confusions, run comparisons, McNemar, dataset audit | `run_recipe`, `per_class_performance`, `class_confusion`, `compare_runs`, `training_history`, `dataset_audit`, `mcnemar_pairs`, `evaluation_metrics` | 450 |
+| **Vision analyst** | An attached satellite/aerial image, kept separate from classifier and detector output | The image; session digest; scene tools; the selected checkpoint's prediction when asked | 400 |
+| **Report writer** | A structured report of the whole session | Always pre-fetches `overview`, `area_profile`, `area_flags`, `confidence_stats`, `run_recipe`, `per_class_performance`, `change` | 900 |
 
-The UI-agnostic registry and prediction engine power the CLI, Streamlit Workbench,
-and FastAPI Studio. Studio persists AOI sessions, tile predictions, and review
-corrections in `runs/geo.duckdb`; the Workbench's optional `.satproj` SQLite file
-is a separate project/session format. The Docker image runs the Studio service with
-CPU PyTorch and the `studio` extra. It mounts `data/` and `runs/` from the host but
-does not mount `models/`; the MLX assistant is macOS/Apple-Silicon-only and does
-not run in the Linux container. Detection in the container also requires the
-optional `detection` extra and the detector checkpoint.
+**Request lifecycle.** The browser streams Server-Sent Events from `POST /api/chat/stream`
+(form fields `message`, `history`, `run`, optional `image`/`image_ref`/`session_id`, and
+`agent` = `auto` or an agent id). `GET /api/agents` lists the roles for the UI.
 
-The research manuscript and its publication-specific files are kept locally in
-`paper/` and are intentionally excluded from GitHub. This README and the project
-documentation are the public-facing project description.
+```mermaid
+sequenceDiagram
+    autonumber
+    participant UI as Studio chat
+    participant API as FastAPI /api/chat/stream
+    participant CS as ChatSession
+    participant R as Agent router
+    participant T as AnalysisToolkit
+    participant Q as Qwen (MLX worker)
+    UI->>API: message, history, agent=auto|id, image?
+    API->>CS: send_stream(...)
+    CS->>R: route_question(text, has_image, override, loaded-data context)
+    R-->>CS: agent + reason
+    CS-->>UI: event "agent" (badge + reason)
+    alt general assistant
+        CS->>Q: system prompt + recent turns + question
+    else data / analyst / vision / report
+        CS->>T: role-allowed tools (arguments filled from the question)
+        T-->>CS: recorded numbers with units, or "unavailable"
+        alt every lookup unavailable
+            CS-->>UI: direct answer naming the Studio step that produces the data
+        else evidence available
+            CS-->>UI: events "status", "trace"
+            CS->>Q: role prompt + evidence + rules + question (+ image / area preview)
+        end
+    end
+    Q-->>UI: event "token" × n (streamed)
+    CS-->>UI: event "done" (answer, trace, agent, elapsed)
+```
 
-The comparison notebook derives labels with the maintained YOLO parser and reports the
-resulting class distributions. Each model has one saved run, so the results do not measure
-variation across seeds. Checkpoints were selected on validation data and then evaluated
-on the test split. Those test results are now reported below; the split has been used and
-must not be reused for model selection. The experimental dataset remains image-only;
-geospatial classification and review are additional product capabilities, not results
-measured by the three-model comparison.
+**Design principles**
+
+- **Route before prompting.** A deterministic router (no extra model call) is fast,
+  testable ([`tests/test_agents.py`](tests/test_agents.py)) and conservative. Specific
+  phrases (*"before and after"*, *"attribute table"*, *"how many ships"*) always count.
+  Generic words (*model*, *bands*, *polygons*, *flag*, *YOLO*, *shapefile*) count only
+  when the question points at the user's data ("this area", "the layer", "my raster")
+  or when matching data is loaded. *"How do cars work?"* or *"What is a good library
+  for shapefiles?"* go to the general assistant; *"how many vehicles?"* goes to the
+  detection analyst once objects have been counted. The loaded layer's own field names
+  route to the vector analyst (*"average number of floors?"*).
+- **Least evidence per role.** Each role sees only the tools it needs; the general
+  assistant sees none. Smaller prompts give the 7B model better focus and faster prefill.
+- **Numbers with units.** Tools hand the model pre-formatted values ("2.85% of the area
+  = 0.0280 km²", "30 (27.4 per km²)", explicit `requested_class_count`), which stops a
+  small model from confusing shares, areas and totals.
+- **No data is not zero.** When every lookup reports that its analysis has not been run,
+  the agent answers directly with the step to run (*"Analyze a map area with Count
+  objects enabled"*) instead of letting the model say "nothing was found".
+- **Grounded where it matters.** Analyst roles must quote recorded numbers, keep visual
+  observations, classifier predictions and detector outputs separate, distinguish
+  imagery release dates from capture dates, and treat flags as advisory.
+- **Transparent.** Every answer shows which agent replied, why it was chosen, and which
+  lookups informed it; the analyst can pin an agent from the chat or the agent roster.
+- **One model, one thread.** All MLX work runs on a single worker thread
+  (`MlxWorker`), so the roles never compete for GPU memory.
+
+### 1.4 How the agents think and run locally
+
+Everything in this section runs on the analyst's own Mac. Questions, uploaded files,
+analysis results, prompts and answers never leave it. The only network requests Studio
+makes are for map tiles, Wayback imagery and capture metadata, and place names
+([§1.6](#16-map-workspace-and-geospatial-data-pipeline)).
+
+#### The model on the computer
+
+| Item | Value |
+|---|---|
+| Model | Qwen2.5-VL-7B-Instruct, 4-bit MLX conversion (`mlx-community/Qwen2.5-VL-7B-Instruct-4bit`) |
+| Location | `models/qwen2.5-vl-7b-instruct-4bit/` (about 5.6 GB), set in [`configs/local_ai.yaml`](configs/local_ai.yaml) |
+| Runtime | Apple MLX through `mlx-vlm`, on the Mac's GPU and unified memory; tested on an Apple M4 Pro with 24 GB |
+| Generation | Temperature 0.3; each role has its own answer budget of 380–1,200 tokens, under a configured ceiling of 1,500 |
+| Concurrency | One `MlxWorker` thread owns every MLX call, so the ten roles never compete for GPU memory |
+| Load time | About 6 s, once, in a background warm-up when Studio starts |
+
+#### What happens at startup
+
+1. `satscene.webserver` creates the `MlxWorker` thread. MLX GPU streams are
+   thread-local, so a model must be used from the thread that loaded it; every
+   generation request is queued to this one thread.
+2. A background warm-up loads the selected scene classifier, the scene detector and the
+   local model, so the first question does not wait for loading. `LocalModelRunner`
+   refuses to start if the model folder has no `.safetensors` weights, and the error says
+   how to download them.
+3. Once the model is loaded, the sidebar shows **On-device AI · 10 agents ready**.
+
+#### How one message is answered
+
+```mermaid
+flowchart TB
+    Q["1 · Question<br/>+ optional image or pinned agent"] --> C["2 · Read the loaded context<br/>area · change · objects · raster/vector fields"]
+    C --> R["3 · Route to one role<br/>deterministic scoring, no model call"]
+    R --> P["4 · Plan the lookups<br/>role allow-list + question keywords<br/>arguments filled from the question"]
+    P --> E["5 · Gather evidence<br/>DuckDB session · area and compare results · loaded file<br/>numbers already formatted with units"]
+    E --> M{"6 · Any evidence?"}
+    M -- "all unavailable" --> S["Answer directly:<br/>which Studio step produces the data"]
+    M -- "yes" --> B["7 · Build the prompt<br/>role instruction + grounding rules + evidence<br/>+ recent turns (+ image or area preview)"]
+    B --> G["8 · Generate on the MLX thread<br/>Qwen2.5-VL streams tokens"]
+    G --> O["9 · Show the work<br/>agent badge · routing reason · tool trace"]
+```
+
+1. **Question.** The chat sends the message, the recent history, an optional image and
+   the agent choice (`auto` or a pinned role) to `POST /api/chat/stream`.
+2. **Read the context.** `AnalysisToolkit.routing_context()` reports what is loaded: an
+   analysed map area, a date comparison, object counts, and a raster or vector layer
+   with its field names.
+3. **Route.** `route_question()` picks one role without calling the model, in this
+   order: a pinned agent; the vision analyst when an image is attached; the report
+   writer for an explicit report request; the highest-scoring data agent; and otherwise
+   the general assistant. Specific phrases score double. Generic words count only when
+   the question points at the user's data, or when matching data is loaded. The routing
+   reason is shown in the chat.
+4. **Plan the lookups.** `suggest_tools()` matches the question against keyword rules
+   and keeps only the tools in the role's allow-list (at most two). Raster and vector
+   questions also get `dataset_info`, and a count question that mentions time also gets
+   the before/after counts. Arguments are filled from the question: a vector field name,
+   or an object class such as *ship*.
+5. **Gather evidence.** Each tool reads the DuckDB session, the area or comparison
+   result, or the loaded file. It returns compact JSON with units already applied, for
+   example `"total_changed": "6.79% of the area = 0.4332 km²"`. A 7B model then never
+   has to convert shares, areas or totals itself.
+6. **Missing data is not zero.** If every lookup reports that its analysis has not
+   been run, the agent answers at once with the Studio step that produces the data,
+   for example *Use Analysis → Date compare on a drawn area*. The model is not asked to
+   guess.
+7. **Build the prompt.** The system message holds the role instruction and the shared
+   grounding rules: use only the supplied numbers, never report "unavailable" as zero,
+   and lead with the direct answer. The prompt then adds the evidence (capped at about
+   3,000 characters for data agents), the last 0–6 conversation turns depending on the
+   role, and the question. The vision analyst receives the attached image, and the area
+   analyst receives the area preview, so Qwen can look at the place itself.
+8. **Generate.** Qwen2.5-VL generates on the MLX thread within the role's token budget.
+   Tokens stream to the browser as Server-Sent Events, and if the browser disconnects,
+   generation stops.
+9. **Show the work.** The answer arrives with the agent badge, the routing reason and
+   the list of lookups that informed it. The session keeps the last 16 messages, so
+   follow-up questions have context.
+
+#### Worked example (real run)
+
+This is a real run on Dubai Marina, comparing the 2021-12-21 Wayback release with
+current imagery, after **Detect change** in *Date compare*:
+
+```text
+Question  How many ships are there now, and how did that change since the earlier date?
+Agent     Object detection analyst (reason: mentions "how many ship", "how many")
+Lookups   object_counts  → ship: 112 detected (17.6 per km²), resolution sufficient
+          object_changes → ship: 205 → 112 (−93, −45.4%)
+Answer    There are now 112 ships, a decrease of 93 from the previous count of 205.
+          - The imagery resolution is sufficient for small objects.
+          - The model used is "yolo11s-obb.pt".
+          - The counts are model detections, not a verified census.
+Time      5.0 s on an Apple M4 Pro, fully local
+```
+
+This example also shows why step 4 matters. Before the planner added the before/after
+counts to count questions that mention time, the same question fetched only the current
+count, and the model guessed the direction of the change. The behaviour is now covered
+by [`tests/test_agents.py`](tests/test_agents.py).
+
+#### Changing the local model
+
+The model is configured in [`configs/local_ai.yaml`](configs/local_ai.yaml):
+`model_type` (`vlm` for Qwen2.5-VL through `mlx-vlm`, `text` for an `mlx-lm` text
+model), `model_path`, `hf_repo`, `max_tokens` and `temperature`. A vision-language model
+answers from the pre-fetched evidence. A text-only model uses the full tool-calling loop
+for the analyst roles, but cannot look at images. To download the configured model into
+`model_path`:
+
+```bash
+python -c "from satscene.agentic import load_local_config, download_local_model; download_local_model(load_local_config())"
+```
+
+### 1.5 Studio interface design system
+
+The Studio web interface ([`src/webapp/static/`](src/webapp/static/)) uses an enterprise
+layout and a token-based theme with complete dark and light modes:
+
+- **Layout.** A grouped navigation rail (*Workspace*, *Models*, *AI agents*) with nested
+  lists: *Analysis* expands to its seven tools, each marked while it runs or once it has
+  results, and *GeoStudio Agent* expands to the agent roster, where one click opens the
+  chat with that agent pinned. Open and closed lists are remembered, and the active
+  entry scrolls into view. A sticky top bar holds the breadcrumb, classifier selector and
+  theme switch; page headers have a title, one-line description and right-aligned actions.
+- **Colour roles.** `--accent` (blue) marks primary actions, focus and selection;
+  `--violet` is reserved for AI/agent surfaces; `--mint`, `--amber` and `--red` are used
+  only for success, warning and danger states. Neutral slate surfaces (`--surface`,
+  `--surface-2`, `--surface-3`) and hairlines (`--line-*`) carry the structure. The 14
+  scene classes have distinct, semantically motivated colours (vegetation greens, water
+  blues, built-up reds) shared by maps, charts and legends.
+- **Typography.** Sans-serif, sentence-case labels; monospace only for data such as
+  identifiers, coordinates and file names; uppercase only for table headers and section
+  eyebrows.
+- **GeoStudio Agent.** A chat workspace with starter prompts per agent, an agent picker in
+  the composer, an agent sidebar with the active session, and answers rendered as safe
+  Markdown (headings, lists, tables, code blocks). The *Agents & context* page lists the
+  agent roster, each role's evidence and budget, and the exact session rows the analyst
+  agents see.
+- **Analysis workspaces.** *Live classify* ranks images by uncertainty (calibrated
+  threshold or a top-2 margin under 15 points), filters a review queue, shows a
+  confidence histogram and exports CSV. *Dataset eval* adds macro/weighted F1, balanced
+  accuracy, Cohen's κ, expected calibration error with a reliability diagram,
+  correct-vs-wrong confidence histograms, selective accuracy without flagged images,
+  per-class precision/recall/F1 and a confusion-matrix heatmap. *Map area*, *Date
+  compare* and *Geodata* share one interactive map (§1.6).
+
+### 1.6 Map workspace and geospatial data pipeline
+
+The *Map area*, *Date compare* and *Geodata* tabs share one Leaflet map
+([`geo-workspace.js`](src/webapp/static/geo-workspace.js)) with satellite and street
+basemaps, place search and a **Draw area** rectangle tool that reports the selection's
+geodesic area and size. The backend lives in
+[`src/satscene/areaintel.py`](src/satscene/areaintel.py) (area intelligence) and
+[`src/satscene/geodata.py`](src/satscene/geodata.py) (file readers).
+
+```mermaid
+flowchart LR
+    DRAW["Drawn area<br/>WGS84 bbox ≤ 2,500 km²"] --> FETCH["Tile fetch (8 parallel)<br/>Esri World Imagery or a dated<br/>Wayback release · clipped to bbox"]
+    FETCH --> CLS["Tile classification<br/>selected checkpoint"]
+    FETCH --> OBJ["Object counting<br/>YOLO11-OBB (DOTA) · re-fetched<br/>up to zoom 19 for ≤0.3 m pixels"]
+    DRAW --> GEO["Reverse geocode<br/>OpenStreetMap Nominatim"]
+    CLS --> PROF["Land-cover profile<br/>groups · Shannon diversity<br/>plain-language description"]
+    OBJ --> PROF
+    GEO --> PROF
+    PROF --> FLAGS["Programme flags<br/>critical · high · medium · info"]
+    subgraph COMPARE["Date compare (two releases, same zoom → pixel-aligned)"]
+        PIX["Pixel change<br/>robust radiometric normalisation<br/>Otsu threshold · change types"]
+        TRANS["Confirmed class transitions<br/>both dates confident + pixels changed"]
+        DELTA["Object-count deltas"]
+    end
+    FETCH --> COMPARE --> FLAGS
+    FILES["Uploaded data<br/>GeoJSON · Shapefile · KML · GPX<br/>CSV points · GeoTIFF/COG"] --> READ["Readers → WGS84<br/>geodesic areas · attributes<br/>band stats · NDVI/NDWI/NDBI"]
+    FLAGS --> AGENTS["Data agents (§1.3)"]
+    PROF --> AGENTS
+    READ --> AGENTS
+```
+
+| Workflow | What it produces | Endpoint |
+|---|---|---|
+| **Map area** — draw any area and press *Analyze area* | Place name and address; area, width and height; land-cover groups (built-up, vegetation, water & coast, bare & relief) and scene-class shares; a one-paragraph description of what the area is; object counts and densities; class tiles and object outlines on the map; severity-ranked flags with *Show on map*; class GeoTIFF and tiles CSV | `POST /api/area/analyze` |
+| **Date compare** — pick two Esri Wayback dates for the drawn area | Real acquisition date, sensor and resolution of each image; changed share and km²; change types (vegetation loss/gain, new bright surfaces, darkening); before/after/change views on the map; confirmed class transitions; object-count deltas; change flags | `GET /api/wayback/releases`, `POST /api/area/compare` |
+| **Geodata** — drop any vector or raster file | Vector: format, source CRS, feature and geometry counts, total geodesic area and length, largest features, attribute profile, map overlay with popups. Raster: CRS, footprint, pixel size in metres, band roles and statistics, NDVI/NDWI/NDBI or custom index overlay, optional tile classification; *Analyse imagery in this extent* sends the layer's extent to *Map area* | `POST /api/geodata/inspect`, `/api/geodata/index`, `/api/geodata/classify` |
+
+**Method notes and limits**
+
+- *Change detection.* The later image is matched to the earlier one per band using only
+  the 60 % most stable pixels (bounded gain 0.5–2), so real change cannot distort the
+  normalisation. The colour-difference magnitude is smoothed (5×5) and thresholded with
+  Otsu, floored at median + 3·MAD. Vegetation loss/gain requires pixels that actually
+  look green (VARI plus a green-dominance test). Identical imagery on both dates is
+  detected and reported, because Wayback releases often repeat the same capture.
+- *Class transitions.* Tile labels can flip between two renderings of the same place, so
+  a transition only counts as confirmed when both dates are above the calibrated
+  confidence threshold **and** at least 5 % of the tile's pixels changed.
+- *Objects.* The detector is a pretrained YOLO11s-OBB model on the DOTA aerial dataset
+  ([`models/detectors/yolo11s-obb.pt`](models/detectors/), AGPL-3.0, downloaded from the
+  Ultralytics releases). Counts are model detections, not a verified census; small
+  vehicles need ≤1.6 m pixels, so the tool re-fetches small areas at up to zoom 19 and
+  flags coarse imagery.
+- *Flags* cover urban & infrastructure, water & flood, forest & vegetation, agriculture,
+  hazard & terrain, change monitoring and data quality. They are advisory screening
+  results that point the analyst at coordinates to verify.
+- *Services.* Map tiles, Wayback releases, capture metadata and place names come from
+  public Esri and OpenStreetMap services; respect their terms and attribution.
 
 ## 2. Dataset and label construction
 
@@ -1055,6 +1470,55 @@ each model's folder. The historical sample evaluation in
 [`iodata/sample_output/`](iodata/sample_output/) reflects an earlier checkpoint and
 does not match the current test metrics.
 
+### 5.6 HW2 system demonstration
+
+These are single demonstration runs of Studio on live imagery, not benchmark results.
+They show what the system produces end to end, and where it fails. All of them ran
+locally on an Apple M4 Pro with the ConvNeXtV2-Tiny classifier and the YOLO11s-OBB
+detector.
+
+**Map area: Dubai Marina** (bounding box 55.12222–55.14824 E, 25.06767–25.08961 N)
+
+| Output | Value |
+|---|---|
+| Place (reverse geocoded) | Al Thanyah 5, Dubai Emirate, United Arab Emirates |
+| Area and size | 6.38 km² · 2.63 km × 2.43 km |
+| Tiles classified | 80 (224 px), imagery at zoom 16 |
+| Land-cover groups | Built-up 63.8% · Vegetation 28.8% · Water & coast 7.5% |
+| Top scene classes | City 43.8% · Forest 26.3% · Port 7.5% · Railway 7.5% |
+| Objects (1.08 m pixels) | 152: 112 ships, 13 harbours, 11 storage tanks, 9 swimming pools, 5 bridges, 1 roundabout, 1 soccer field |
+| Flags | High: industrial storage tanks · Medium: low classifier confidence (39 of 80 tiles), maritime activity, transport infrastructure · Info: urban-dominated area |
+
+**Date compare: Dubai Marina, Wayback 2021-12-21 vs current imagery**
+
+| Output | Value |
+|---|---|
+| Earlier image | Captured 2021-04-20 by WorldView-2 (WV02), 0.5 m |
+| Changed area | 6.79% of the area = 0.433 km² |
+| Change types | Darkening (water, shadow, new roofs) 4.42% · vegetation gain 1.33% · brightening (construction, bare soil) 0.74% · vegetation loss 0.31% |
+| Tile label flips | 35 raw → **5 confirmed** (Airport → City 2, Beach → City 1, Highway → City 1, Highway → Railway 1) |
+| Object changes | Ships 205 → 112 · harbours 21 → 13 · storage tanks 9 → 11 · swimming pools 5 → 9 |
+| Flags | 8 (1 high, 6 medium, 1 info), including localised surface change and a rise in the swimming-pool count |
+| Run time | About 45 s, including object counting on both dates at 1.08 m pixels (zoom 17; the 256-tile cap keeps larger areas below zoom 19) |
+
+**Other runs.** At Moscow Sheremetyevo airport, the detector counted 42 planes.
+
+**What these runs show**
+
+- **The confirmation rule matters.** Of 35 tiles whose label flipped between the two
+  dates, only 5 also had real pixel change on two confident predictions. The other 30
+  stay unconfirmed: they are more likely to be classifier instability between two
+  renderings of the same place than change on the ground.
+- **The classifier's domain gap is visible.** Most of the open sea is labelled *Forest* (21 Forest
+  tiles in total), because the HW1 dataset has no sea class and was not captured from web map tiles. The
+  data-quality flag catches this, because 39 of 80 tiles fall below the review
+  threshold.
+- **Counts are detections, not a census.** The drop in ships is plausible for marina
+  occupancy, but it has not been verified against ground truth.
+- **The agents stay grounded.** Asked about ships, the object detection analyst
+  reported "112 ships, a decrease of 93 from the previous count of 205", using only the
+  recorded counts ([§1.4](#14-how-the-agents-think-and-run-locally)).
+
 ## 6. Discussion
 
 Within this single comparison, ConvNeXtV2-Tiny ranked first on validation macro-F1,
@@ -1083,17 +1547,36 @@ evaluation protocols differ from SatScene's 14-class, proxy-labeled RGB dataset.
 Their reported results therefore should not be compared numerically with the
 validation results in this repository.
 
+### HW2: from a classifier to a geospatial system
+
+HW2 changes what the project can answer. HW1 answers *"what class is this image?"*;
+Studio answers *"what is this place, what changed, and what needs attention?"* on any
+area an analyst draws. Three design choices made that possible with a small model on
+a laptop. First, the measurements (areas, counts, change in km²) come from deterministic
+code and pretrained detectors, not from the language model. Second, a deterministic
+router gives each question to a role that sees only its own evidence, so a 7B model is
+never asked to read the whole session. Third, a confirmation rule and data-quality flags
+keep weak signals, such as unconfirmed tile flips and low-confidence tiles, visible as
+uncertain rather than hiding them. The demonstration in [§5.6](#56-hw2-system-demonstration)
+also shows the main weakness: the HW1 classifier does not transfer cleanly to web map
+imagery, so area-level class shares are indicative, and the pixel-change and
+object-count layers carry more of the evidence.
+
 ### Conclusion
 
-SatScene demonstrates a complete, inspectable workflow for converting object
-annotations into scene-classification targets, comparing three pretrained models,
-evaluating their errors, and presenting predictions locally. ConvNeXtV2-Tiny is the
-strongest of the three recorded validation runs, but a single seed and a small,
-proxy-labeled dataset are insufficient to establish a dependable ranking or
-geographic generalization. The most useful next steps are label auditing,
-repeated-seed experiments, and evaluation on a new spatially independent test set.
+SatScene demonstrates a complete, inspectable path from annotations to decisions. HW1
+converts object annotations into scene-classification targets, compares three
+pretrained models and selects ConvNeXtV2-Tiny. HW2 places that classifier inside a
+local geospatial system that measures areas, objects and change on real imagery and
+explains them through grounded on-device agents. A single seed, a small proxy-labelled
+dataset and the domain gap to web imagery still limit how far the numbers can be
+trusted. The most useful next steps are label auditing, repeated-seed experiments,
+retraining on georeferenced data with a water class, validating change results on
+known sites and benchmarking agent answers against reviewed examples.
 
 ## 7. Limitations
+
+**HW1 model limitations**
 
 - **Single comparison run:** there are no repeated seeds or variance estimates.
 - **Small, imbalanced dataset:** 1,000 images are few for a 14-class task, and class
@@ -1113,24 +1596,67 @@ comparison has one recorded seed per model, so it does not quantify run-to-run v
 The test reports are available for each comparison checkpoint under `runs/`; evaluate
 future model changes on a fresh, independent test set.
 
+**HW2 system limitations**
+
+- **Domain shift:** the scene classifier was trained on 1,000 dataset images. On web map
+  imagery it mislabels some scenes (open sea as *Forest*), so area class shares are
+  indicative and are flagged when confidence is low.
+- **Object counts:** the YOLO11s-OBB detector is pretrained on DOTA, not fine-tuned for
+  this project. Its counts are detections, not a census; small vehicles need pixels of
+  1.6 m or finer, and larger areas are counted at coarser resolution.
+- **Change detection:** two Wayback releases can differ in sensor, season, sun angle and
+  processing. Robust normalisation and the confirmation rule reduce false change but do
+  not remove it, and the method has not yet been validated against ground truth.
+- **Public services:** imagery, capture dates and place names depend on the availability
+  and terms of Esri World Imagery, Esri Wayback and OpenStreetMap Nominatim.
+- **Agents:** routing is keyword-based, and a 7B model can still misread evidence or
+  phrase an answer badly. Answers show their evidence trace and are advisory.
+- **Platform:** the local agents need Apple silicon (MLX). The Docker image runs Studio
+  without them.
+- **Licences:** the object-detector weights are AGPL-3.0; check that this fits any
+  redistribution.
+
 ## 8. Reproducibility and use
 
 ### 8.1 Environment
 
-Requires Python 3.10 or later; Python 3.11 is recommended. From the repository root:
+Requires Python 3.10 or later; Python 3.11 is recommended. On a Mac without a suitable
+Python, [uv](https://docs.astral.sh/uv/) can install one without administrator rights:
 
 ```bash
-python3 -m venv .venv
+curl -LsSf https://astral.sh/uv/install.sh | sh     # installs uv to ~/.local/bin
+~/.local/bin/uv python install 3.11
+PY311="$(~/.local/bin/uv python find 3.11)"
+```
+
+From the repository root, create the environment and install the core package:
+
+```bash
+"${PY311:-python3}" -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 python -m pip install -e '.[dev]'
 ```
 
-The editable install exposes the `satscene` package to Python and installs the
-development extra (`pytest`). `requirements.txt` also includes the Kaggle CLI used
-by the optional dataset-download script. The package metadata also exposes this as
-the `data` extra (`python -m pip install -e '.[data]'`).
+Then add the extras for the parts you want to run:
+
+| Extra | Adds | Needed for |
+|---|---|---|
+| `studio` | FastAPI, Uvicorn, DuckDB, rasterio, pyproj, pyshp, requests | SatScene Studio, the map workspace and geodata readers |
+| `studio-macos` | pywebview | The native macOS Studio window |
+| `detection` | ultralytics | Object counting and the Detection workspace |
+| `local-ai` | mlx-lm, mlx-vlm (Apple silicon only) | The ten local Qwen agents |
+| `workbench` | rasterio, pyproj, Streamlit, Folium | The Streamlit Workbench |
+| `data` | kaggle | The dataset download script |
+| `dev` | pytest | The test suite |
+
+```bash
+python -m pip install -e '.[studio,studio-macos,detection,local-ai]'
+```
+
+The editable install exposes the `satscene` package to Python. `requirements.txt` also
+includes the Kaggle CLI used by the optional dataset-download script.
 
 `requirements.txt` specifies portable minimum versions, not a fully locked
 environment. [`requirements-py314-macos.lock`](requirements-py314-macos.lock) records
@@ -1217,36 +1743,48 @@ spread. Do not select or tune a model on the already-inspected test predictions.
 
 ### 8.5 Run the applications and tests
 
-SatScene Studio includes a shared classifier selector, responsive analysis and
-detection workspaces, AOI GeoTIFF upload or imagery fetch, an interactive
-spatial tile grid, and same-grid two-date class-share screening. The Model lab
-displays recorded validation scores, per-class metrics, normalized confusion
-matrices, and training curves from each run's artifacts. AOI inspection supports
-class or confidence coloring, per-tile prediction details, persisted analyst
-accept/correct/reject reviews, and GeoJSON export of tile-centre points in
-WGS84. Reviews are stored in DuckDB; they do not automatically retrain a model.
-Object detection reports per-class region counts and overlays the model's boxes;
-if a genuine YOLO segment checkpoint is installed at
-`runs/detector/segment/weights/best.pt`, the workspace also enables instance-mask
-overlays. The current scene checkpoint is detection-only, and the dataset has no
-pixel-mask labels for training. Semantic pixel masks therefore remain unavailable.
-Qwen can describe an image but does not produce verified segmentation masks.
-Date comparisons also report transitions between discrete tile labels, but
-these are screening signals, not pixel-wise change maps or precise change areas.
+SatScene Studio is the main application. Its pages are:
 
-Studio's streamed evaluation view can run a selected checkpoint over the built-in
-validation or test split and report progress, aggregate scores, per-class results,
-and misclassified examples. It reads the configured local dataset and checkpoint;
-this is an evaluation workflow, not model training. The agent chat can also inspect
-recorded run recipes and histories, per-class validation/test performance, class
-confusions, dataset audits, run comparisons, and saved project sessions. Tool calls
-are shown in the conversation trace so an analyst can see which project data informed
-an answer. The optional local Qwen vision model can additionally discuss an attached
-image or selected AOI tile; its visual interpretation is advisory. Chat can also run
-the selected scene checkpoint on an attached image when asked, then compare that
-prediction and its top alternatives with visible evidence. Spatial answers include
-the source CRS, extent, pixel size, tile dimensions, and overlap when available;
-tile-count shares are explicitly kept separate from land-area estimates.
+- **Overview:** sessions, KPIs and recorded model runs.
+- **Analysis:** seven tabs.
+  - *Live classify* and *Dataset eval* for images and labelled splits.
+  - *Map area*, *Date compare* and *Geodata* on the interactive map
+    ([§1.6](#16-map-workspace-and-geospatial-data-pipeline)).
+  - *GeoTIFF AOI* and *GeoTIFF compare* for fixed-width square areas and uploaded
+    rasters.
+- **Detection:** YOLO boxes on a selected image.
+- **Model lab:** validation scores, per-class metrics, confusion matrices and training
+  curves for each run.
+- **GeoStudio Agent:** chat with the ten agents ([§1.3](#13-ai-agent-architecture)).
+- **Agents & context:** the agent roster, and the exact session data the analyst
+  agents see.
+
+Analyst reviews (accept, correct, reject) are stored in DuckDB; they do not
+automatically retrain a model. *Dataset eval* streams a selected checkpoint over the
+built-in validation or test split and reports progress, aggregate and per-class scores,
+calibration and misclassified examples. It is an evaluation workflow, not model training.
+
+Every agent answer shows which agent replied, why it was chosen, and the lookups that
+informed it. Visual interpretations by Qwen are advisory. Chat can also run the selected
+scene checkpoint on an attached image when asked, then compare that prediction with the
+visible evidence.
+
+#### Studio quick workflows
+
+1. **What is this place?** Open *Analysis → Map area*, search for a place or drag a box
+   on the map (0.005–2,500 km²), keep *Count objects* on, and press **Analyze area**.
+   Read the *What is this area* card and the flags, then press **Ask the area agent**.
+2. **What changed?** In *Date compare*, pick a *Before* Wayback date and *Current
+   imagery*, then press **Detect change**. Switch between *Before*, *After* and *Change*,
+   adjust the overlay opacity, and press **Ask the change agent**.
+3. **What is in this file?** In *Geodata*, drop a GeoJSON, zipped Shapefile, KML, GPX,
+   CSV or GeoTIFF. Inspect the summary and the map overlay, compute an index for a
+   raster, or press **Analyse imagery in this extent**.
+4. **Which predictions need review?** In *Live classify*, upload images, sort by
+   margin, filter the review queue and export CSV. In *Dataset eval*, read κ, ECE and the
+   reliability diagram before trusting accuracy.
+5. **Ask anything.** In *GeoStudio Agent*, keep *Auto-route* or pin an agent. General
+   questions about code, maths or GIS go to the general assistant.
 
 Studio keeps temporary outputs under `runs/studio/`. On startup and after
 generated outputs are created, it retains the newest three AOI result sets and
@@ -1257,9 +1795,9 @@ CSV exports, and uploaded files; saved database sessions and model runs remain,
 but links to removed files stop working. The Analysis workspace shows current
 Studio scratch usage and the retention policy.
 
-#### Studio: analyze a city or area
+#### GeoTIFF AOI tab: classify a fixed-width square
 
-1. In **Analysis → Geospatial workspace**, search for a city or place (for
+1. In **Analysis → GeoTIFF AOI**, search for a city or place (for
    example, `Analyze Paris, France`) and choose the matching result. Search
    requests go to OpenStreetMap Nominatim and are limited to one request per
    second.
@@ -1292,7 +1830,7 @@ Both modes require a registered classifier checkpoint under `runs/`. This
 workspace performs scene classification, not per-object detection. The separate
 Detection workspace requires the optional YOLO runtime and detector weights.
 
-### Runtime model assets and Docker deployment
+### Runtime model assets
 
 The project contains models for different tasks; do not treat every weight file as
 one classifier:
@@ -1301,7 +1839,8 @@ one classifier:
 | --- | --- | --- |
 | Scene classification | ConvNeXtV2-Tiny, SwinV2-Tiny, DINOv2 ViT-S/14 | Checkpoints under `runs/<run>/best_model.pth`; the registry exposes these runs to Studio, Workbench, and CLI. |
 | Object detection | Project-trained YOLO scene detector | `runs/detector/scene/weights/best.pt`; separate from image-level classification and requires the `detection` extra. |
-| Local vision-language assistant | Qwen2.5-VL-7B-Instruct, 4-bit MLX format | `models/qwen2.5-vl-7b-instruct-4bit/`; optional tool-assisted analysis and explicit-image visual chat on Apple Silicon. It is not a classifier or a validated segmentation model. |
+| Object counting on map areas | YOLO11s-OBB pretrained on DOTA (AGPL-3.0) | `models/detectors/yolo11s-obb.pt`; counts vehicles, aircraft, ships, storage tanks, courts and pools in Map area and Date compare. Requires the `detection` extra. |
+| Local vision-language assistant | Qwen2.5-VL-7B-Instruct, 4-bit MLX format | `models/qwen2.5-vl-7b-instruct-4bit/`; serves all ten agent roles (§1.3–§1.4) on Apple Silicon. It is not a classifier or a validated segmentation model. |
 
 `docker compose up --build` builds a Linux/Python 3.12 CPU image, starts the
 FastAPI Studio backend on localhost port 8000, and serves the bundled single-page frontend.
@@ -1326,6 +1865,18 @@ session summaries, tile predictions, and review corrections in DuckDB
 and falls back to longitude/latitude columns when it is not. The Streamlit Workbench
 is a distinct UI over the same prediction and geospatial services; its optional
 `.satproj` SQLite file is not the Studio database.
+
+Download the local model assets once (both go under the Git-ignored `models/` folder):
+
+```bash
+# Local Qwen agent weights (about 5.6 GB) into models/qwen2.5-vl-7b-instruct-4bit/
+python -c "from satscene.agentic import load_local_config, download_local_model; download_local_model(load_local_config())"
+
+# Object-counting detector (YOLO11s-OBB, DOTA, AGPL-3.0) into models/detectors/
+mkdir -p models/detectors
+curl -L -o models/detectors/yolo11s-obb.pt \
+  https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11s-obb.pt
+```
 
 Install the optional application dependencies before launching locally:
 
@@ -1385,6 +1936,10 @@ python -m satscene.desktop --config configs/comparison/convnextv2_tiny.yaml \
 # Complete unit test suite
 python -m pytest -q
 
+# Frontend chat and evaluation logic (macOS JavaScriptCore, no browser needed)
+/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc \
+  --test262-async tests/test_visual_chat.js
+
 # One test module or verbose test names
 python -m pytest -q tests/test_labels.py
 python -m pytest -v
@@ -1408,6 +1963,53 @@ metadata and validation metrics. The three-model legacy UI loads only checkpoint
 explicitly supplied with `--compare-checkpoints`. Checkpoints are ignored by Git
 because of their size.
 
+### 8.6 Docker deployment
+
+Start Docker Desktop or the Docker Engine, then run this from the repository root:
+
+```bash
+APP_UID="$(id -u)" docker compose up --build
+```
+
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000). Compose binds the port to
+localhost only, so other machines cannot access it by default. Press `Ctrl+C` to
+stop the foreground service, or use `docker compose down` from another terminal.
+Studio is intended for trusted local use and does not authenticate individual
+users; do not publish the port to a network or expose it through a remote proxy.
+The image runs as a non-root user; `APP_UID` lets it write to the host-mounted
+`runs/` directory. The `data/` mount is read-only. The container filesystem is
+read-only except for `/tmp` and the `runs/` mount.
+The container serves CPU-based Studio; put at least one classifier checkpoint
+under `runs/` before using model inference. The default Linux image does not
+include MLX/Qwen chat or the optional YOLO detection dependency.
+
+The base image is pinned by digest and Python dependencies are hash-locked in
+`requirements-docker.lock`. Regenerate the dependency lock after editing
+`requirements-docker.in` or `pyproject.toml`:
+
+```bash
+uv pip compile pyproject.toml requirements-docker.in --extra studio \
+  --python-version 3.12 --universal --generate-hashes --torch-backend cpu \
+  --output-file requirements-docker.lock
+```
+
+### 8.7 Troubleshooting
+
+- **"Local Qwen agent unavailable: mlx-vlm is not installed".** Install the
+  `local-ai` extra in the Studio environment, then restart Studio.
+- **"No model weights at models/…".** Download the Qwen weights (see *Runtime model
+  assets*).
+- **"object-detection weights not found".** Download `yolo11s-obb.pt` into
+  `models/detectors/`, or turn off *Count objects*.
+- **The page still shows an old interface after an update.** Static assets are
+  versioned, so a reload is enough; restart the Studio server after code changes.
+- **Odd import, font or test errors on an external drive.** exFAT and FAT drives make
+  macOS write hidden `._*` metadata files beside real ones (for example
+  `._model.safetensors`). Remove them with `dot_clean -m .venv models src tests` and
+  restart.
+- **Port 8000 is busy.** Another Studio is already running; use it, stop it, or start
+  this one with `--port 8001`.
+
 ## 9. Software and archive contents
 
 | Path | Contents |
@@ -1421,7 +2023,11 @@ because of their size.
 | `src/satscene/webserver.py`, `src/webapp/static/` | FastAPI Studio service and single-page frontend |
 | `src/satscene/geodb.py` | DuckDB persistence for Studio sessions, predictions, and corrections |
 | `src/satscene/workbench.py`, `geo.py`, `project.py` | Streamlit Workbench, geospatial inference, and `.satproj` persistence |
-| `src/satscene/agentic.py`, `advisor.py` | Optional local tool-using AI and analyst narratives |
+| `src/satscene/agents.py` | Ten agent roles, their prompts and evidence allow-lists, and the deterministic router |
+| `src/satscene/agentic.py`, `advisor.py` | Local MLX runtime (`MlxWorker`, `LocalModelRunner`), analysis toolkit, chat session and analyst narratives |
+| `src/satscene/areaintel.py` | Area profile, Wayback releases and capture metadata, object counting, pixel change and flags |
+| `src/satscene/geodata.py` | GeoJSON, Shapefile, KML, GPX, CSV and GeoTIFF readers, spectral indices and quicklooks |
+| `src/webapp/static/geo-workspace.js` | Leaflet map workspace for Map area, Date compare and Geodata |
 | `src/satscene/detection.py` | Separate YOLO scene-object detection and optional segmentation |
 | `src/satscene/app.py`, `desktop.py` | Legacy Gradio and optional macOS interfaces |
 | `configs/` | Package-training configurations; see [`configs/README.md`](configs/README.md) |
@@ -1430,13 +2036,18 @@ because of their size.
 | `notebooks/` | Three-model comparison workflow |
 | `runs/` | Classifier runs, separate YOLO detector weights, diagnostics, Studio database, and local outputs; see [`runs/README.md`](runs/README.md) |
 | `data/` | Downloaded dataset, kept locally and ignored by Git |
-| `models/` | Local Qwen2.5-VL-7B 4-bit MLX assistant weights; ignored by Git and not used as a classifier |
+| `models/` | Local Qwen2.5-VL-7B 4-bit MLX agent weights and `detectors/yolo11s-obb.pt`; ignored by Git and not used as classifiers |
 | `scripts/figures/` | Reproducible plotting and figure-generation utilities |
 | `results/legacy/` | Older unseeded notebook run; see [`results/README.md`](results/README.md) |
 | `iodata/` | Sample input and historical test-output example |
 | `docs/` | Mathematical methods, experiment plan, setup, and Workbench guides |
+| `presentation/` | HW1 → HW2 project slides (LaTeX beamer, black and white) and their figures |
 | `tests/` | Automated tests |
 | `resources/` | Dataset provenance and references |
+
+The research manuscript and its publication-specific files are kept locally in
+`paper/` and are intentionally excluded from GitHub. This README and the project
+documentation are the public-facing project description.
 
 The comparison summaries and diagnostics are available under `runs/`; model-comparison
 figures in `runs/figures/` are published as PNG only. The manuscript under `paper/` and
@@ -1454,6 +2065,7 @@ The separate packaged `runs/convnext_tiny/` artifacts are absent from this works
 - [macOS setup](docs/MAC_SETUP.md)
 - [Workbench architecture and usage](docs/WORKBENCH.md)
 - [Sample input and output](iodata/README.md)
+- [Project presentation, HW1 → HW2](presentation/presentation.tex)
 - [Dataset provenance](resources/README.md)
 
 ## References and licenses

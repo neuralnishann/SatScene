@@ -308,9 +308,12 @@ def test_chat_stream_emits_tokens_and_done_event(monkeypatch, client):
     assert response.headers["cache-control"] == "no-cache, no-transform"
     assert response.headers["x-accel-buffering"] == "no"
     events = sse_events(response.text)
+    # a general request is answered by the general assistant, with no lookups
     assert [event["type"] for event in events] == [
-        "status", "status", "trace", "status", "token", "token", "done"]
+        "status", "agent", "trace", "status", "token", "token", "done"]
     assert events[0] == {"type": "status", "phase": "starting"}
+    assert events[1]["agent"]["id"] == "assistant"
+    assert events[-1]["agent"]["id"] == "assistant"
     assert "".join(event["text"] for event in events
                    if event["type"] == "token") == "Ready."
     assert events[-1]["answer"] == "Ready."
@@ -451,6 +454,31 @@ def test_blocking_chat_answers_in_one_response(monkeypatch, client):
     assert response.status_code == 200
     assert response.json()["answer"] == "Ready."
     assert response.json()["multimodal"] is True
+    assert response.json()["agent"]["id"] == "assistant"
+
+
+def test_agents_endpoint_lists_the_agent_roles(client):
+    response = client.get("/api/agents")
+    assert response.status_code == 200
+    ids = [agent["id"] for agent in response.json()["agents"]]
+    assert ids == ["assistant", "scene_analyst", "change_analyst", "detection_analyst",
+                   "raster_analyst", "vector_analyst", "risk_analyst", "model_analyst",
+                   "vision", "reporter"]
+
+
+def test_chat_stream_honours_a_pinned_agent(monkeypatch, client):
+    runner = FakeRunner()
+    monkeypatch.setattr(webserver, "_local_runner", lambda: runner)
+    monkeypatch.setattr(webserver, "_resolve_run", lambda reference: reference)
+    webserver._cache["active_session"] = {
+        "run": "fake_run", "tiles": 0, "per_class": {}, "tile_rows": []}
+    response = client.post("/api/chat/stream", data={
+        "message": "Hello", "history": "[]", "agent": "model_analyst"})
+    events = sse_events(response.text)
+    agent = next(event["agent"] for event in events if event["type"] == "agent")
+    assert agent == {"id": "model_analyst", "name": "Model & data analyst",
+                     "reason": "selected in the chat", "auto": False}
+    assert events[-1]["type"] == "done"
 
 
 def test_local_runner_error_explains_docker_mlx_limitation(monkeypatch):
@@ -1128,6 +1156,8 @@ def test_agent_status_reports_connection_and_context(monkeypatch):
     assert status["context"] == {"tiles": 3, "run": "fake_run",
                                  "source": "test split evaluation",
                                  "labeled": True,
+                                 "crs": None, "location": None,
+                                 "tile_size": None, "stride": None,
                                  "change_available": False}
     assert status["busy"] is False
 
@@ -1145,3 +1175,185 @@ def test_agent_status_reports_a_busy_model():
             break
         time.sleep(0.01)
     assert webserver.api_agent_status()["busy"] is False
+
+
+def test_index_page_is_always_revalidated(client):
+    response = client.get("/")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-cache"
+    assert "chat-layout" in response.text
+
+
+# ------------------------------------------------------ map areas & geodata
+def _demo_predictor():
+    import torch
+
+    class DemoPredictor:
+        record = {"model_name": "demo-fake"}
+        class_names = ["City", "Forest"]
+        low_confidence = 0.5
+
+        def probabilities_from_tensor(self, batch):
+            probabilities = torch.tensor([0.8, 0.2]).repeat(len(batch), 1)
+            return probabilities, probabilities
+
+    return DemoPredictor()
+
+
+def _fake_area_backend(monkeypatch, tmp_path, darker_after=False):
+    """Offline stand-ins for tile fetching, geocoding and the predictor."""
+    import numpy as np
+    import rasterio
+    from rasterio.transform import from_bounds
+
+    from satscene.geodb import GeoDatabase
+
+    calls = []
+
+    def fake_fetch(west, south, east, north, output_path, zoom=None, max_tiles=36,
+                   clip=False, max_side=1100, tile_url=None, attribution=None, timeout=20.0,
+                   source="esri_world_imagery"):
+        calls.append({"tile_url": tile_url, "zoom": zoom, "clip": clip})
+        data = np.full((3, 448, 448), 120, dtype="uint8")
+        data[1] = 160
+        if darker_after and tile_url is None:
+            data[:, 100:250, 100:250] = 240  # new bright surface on the later date
+        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+        with rasterio.open(output_path, "w", driver="GTiff", width=448, height=448, count=3,
+                           dtype="uint8", crs="EPSG:4326",
+                           transform=from_bounds(west, south, east, north, 448, 448)) as target:
+            target.write(data)
+        return {"path": str(output_path), "zoom": zoom or 16, "native_gsd_m": 2.0,
+                "tiles_fetched": 4, "tiles_failed": 0, "bounds": [west, south, east, north],
+                "source": "fake", "attribution": "test"}
+
+    database = GeoDatabase(tmp_path / "geo.duckdb")
+    monkeypatch.setattr("satscene.geo.fetch_aoi_raster", fake_fetch)
+    monkeypatch.setattr("satscene.areaintel.reverse_geocode",
+                        lambda lat, lon, **_: {"display_name": "Testville, Nowhere",
+                                               "name": "Testville"})
+    monkeypatch.setattr("satscene.areaintel.wayback_release",
+                        lambda rid: {"id": int(rid), "date": "2018-01-01", "label": "Wayback 2018-01-01",
+                                     "tile_url": "https://example/{z}/{y}/{x}", "metadata_url": None})
+    monkeypatch.setattr(webserver, "_resolve_run", lambda _run: "demo-run")
+    monkeypatch.setattr(webserver, "_predictor", lambda _run: _demo_predictor())
+    monkeypatch.setattr(webserver, "_db", lambda: database)
+    return calls, database
+
+
+AREA = {"west": "37.60", "south": "55.70", "east": "37.61", "north": "55.71"}
+
+
+def test_area_analyze_describes_and_flags_a_drawn_area(monkeypatch, tmp_path, client):
+    calls, database = _fake_area_backend(monkeypatch, tmp_path)
+    try:
+        response = client.post("/api/area/analyze",
+                               data={**AREA, "tile_size": "224", "count_objects": "false"})
+        assert response.status_code == 200, response.text
+        payload = response.json()
+        area = payload["area"]
+        assert calls[0]["clip"] is True and calls[0]["tile_url"] is None
+        assert area["place"]["name"] == "Testville"
+        assert area["measures"]["area_km2"] == pytest.approx(0.70, rel=0.05)
+        assert area["profile"]["dominant_class"] == "City"
+        assert "Testville" in area["description"]
+        assert any(flag["id"] == "urban_dominant" for flag in area["flags"])
+        assert all(len(row["bbox"]) == 4 for row in payload["tile_rows"])
+        # the agent now sees the area
+        toolkit = webserver._toolkit(type("R", (), {"model_type": "text"})())
+        assert toolkit.call("area_profile", {})["location"]["name"] == "Testville"
+        assert toolkit.routing_context()["area"] is True
+    finally:
+        database.close()
+
+
+def test_area_analyze_rejects_oversized_or_inverted_areas(monkeypatch, tmp_path, client):
+    _calls, database = _fake_area_backend(monkeypatch, tmp_path)
+    try:
+        huge = client.post("/api/area/analyze",
+                           data={"west": "30", "south": "50", "east": "40", "north": "60"})
+        assert huge.status_code == 422 and "under" in huge.json()["detail"]
+        inverted = client.post("/api/area/analyze", data={**AREA, "east": "37.5"})
+        assert inverted.status_code == 422
+    finally:
+        database.close()
+
+
+def test_area_compare_measures_pixel_change_between_dates(monkeypatch, tmp_path, client):
+    calls, database = _fake_area_backend(monkeypatch, tmp_path, darker_after=True)
+    try:
+        response = client.post("/api/area/compare", data={
+            **AREA, "before_release": "123", "after_release": "latest",
+            "count_objects": "false"})
+        assert response.status_code == 200, response.text
+        payload = response.json()
+        assert [c["tile_url"] is None for c in calls] == [False, True]
+        assert calls[0]["zoom"] == calls[1]["zoom"]  # same grid on both dates
+        pixel = payload["pixel_change"]
+        assert 0.05 < pixel["changed_share"] < 0.2
+        assert pixel["types"]["vegetation_loss"] > 0  # green replaced by a bright surface
+        assert payload["dates"]["before"]["release_date"] == "2018-01-01"
+        assert payload["comparison"]["confirmed_tile_changes"] == 0  # same labels
+        assert set(payload["images"]) == {"before", "after", "change", "composite"}
+        # the changed block becomes a numbered region with an outline and both
+        # dates' classifier labels; local file paths are not sent to the page
+        region = pixel["regions"][0]
+        assert region["id"] == 1 and len(region["polygon"]) >= 4
+        assert region["before_class"] and region["after_class"]
+        assert region["thumbnail_url"].startswith("/api/artifact?path=")
+        assert region["summary"].startswith("#1 ")
+        assert "thumbnail" not in region and "pixel_box" not in region
+        toolkit = webserver._toolkit(type("R", (), {"model_type": "text"})())
+        assert "total_changed" in toolkit.call("pixel_change", {})
+        listed = toolkit.call("change_regions", {})["regions_largest_first"]
+        assert listed[0]["id"] == 1 and "→" in listed[0]["classifier_before_to_after"]
+        assert toolkit.change_image and toolkit.change_image.endswith("change_composite.jpg")
+        same = client.post("/api/area/compare", data={
+            **AREA, "before_release": "latest", "after_release": "latest"})
+        assert same.status_code == 422
+    finally:
+        database.close()
+
+
+def test_geodata_inspect_index_and_classify(monkeypatch, tmp_path, client):
+    import numpy as np
+    import rasterio
+    from rasterio.transform import from_bounds
+
+    geojson = json.dumps({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {"name": "A", "use": "park"},
+         "geometry": {"type": "Polygon", "coordinates": [[[37.6, 55.7], [37.61, 55.7],
+                                                          [37.61, 55.71], [37.6, 55.7]]]}}]})
+    response = client.post("/api/geodata/inspect",
+                           files={"files": ("parks.geojson", geojson, "application/geo+json")})
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["kind"] == "vector" and payload["summary"]["feature_count"] == 1
+    assert payload["geojson"]["features"][0]["properties"]["use"] == "park"
+    toolkit = webserver._toolkit(type("R", (), {"model_type": "text"})())
+    assert toolkit.routing_context()["geodata"] == "vector"
+
+    path = tmp_path / "ms.tif"
+    data = np.zeros((4, 64, 64), dtype="uint16")
+    data[0], data[1], data[2], data[3] = 80, 90, 100, 300
+    with rasterio.open(path, "w", driver="GTiff", width=64, height=64, count=4, dtype="uint16",
+                       crs="EPSG:4326", transform=from_bounds(37.6, 55.7, 37.61, 55.71, 64, 64)) as dst:
+        dst.write(data)
+        dst.descriptions = ("blue", "green", "red", "nir")
+    response = client.post("/api/geodata/inspect",
+                           files={"files": ("ms.tif", path.read_bytes(), "image/tiff")})
+    assert response.status_code == 200, response.text
+    assert response.json()["summary"]["band_roles"] == {"blue": 1, "green": 2, "red": 3, "nir": 4}
+    index = client.post("/api/geodata/index", data={"preset": "ndvi"})
+    assert index.status_code == 200, index.text
+    assert index.json()["mean"] == pytest.approx(0.5)
+
+    monkeypatch.setattr(webserver, "_resolve_run", lambda _run: "demo-run")
+    monkeypatch.setattr(webserver, "_predictor", lambda _run: _demo_predictor())
+    classified = client.post("/api/geodata/classify",
+                             data={"tile_size": "32", "red": "3", "green": "2", "blue": "1"})
+    assert classified.status_code == 200, classified.text
+    assert classified.json()["tiles"] == 4
+
+    bad = client.post("/api/geodata/inspect", files={"files": ("notes.txt", b"hi", "text/plain")})
+    assert bad.status_code == 422

@@ -1,0 +1,144 @@
+{
+  "split": "test",
+  "n": 100,
+  "accuracy": 0.88,
+  "accuracy_ci95": [
+    0.8018773199709163,
+    0.9300066263473222
+  ],
+  "cross_entropy_loss": 0.574557414650917,
+  "balanced_accuracy": 0.812408424908425,
+  "macro_f1": 0.8026861078879712,
+  "weighted_f1": 0.885078276795668,
+  "top_3_accuracy": 0.93,
+  "ece_top_label": 0.05629670828580856,
+  "multiclass_brier_score": 0.2221969554381322,
+  "per_class": {
+    "Agriculture": {
+      "precision": 0.7142857142857143,
+      "recall": 0.8333333333333334,
+      "f1-score": 0.7692307692307693,
+      "support": 6.0
+    },
+    "Airport": {
+      "precision": 0.75,
+      "recall": 1.0,
+      "f1-score": 0.8571428571428571,
+      "support": 3.0
+    },
+    "Beach": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 10.0
+    },
+    "City": {
+      "precision": 1.0,
+      "recall": 0.7692307692307693,
+      "f1-score": 0.8695652173913043,
+      "support": 13.0
+    },
+    "Desert": {
+      "precision": 1.0,
+      "recall": 0.8461538461538461,
+      "f1-score": 0.9166666666666666,
+      "support": 13.0
+    },
+    "Forest": {
+      "precision": 0.875,
+      "recall": 0.875,
+      "f1-score": 0.875,
+      "support": 8.0
+    },
+    "Grassland": {
+      "precision": 0.8,
+      "recall": 0.8,
+      "f1-score": 0.8,
+      "support": 10.0
+    },
+    "Highway": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 4.0
+    },
+    "Lake": {
+      "precision": 0.5,
+      "recall": 0.5,
+      "f1-score": 0.5,
+      "support": 2.0
+    },
+    "Mountain": {
+      "precision": 0.8181818181818182,
+      "recall": 1.0,
+      "f1-score": 0.9,
+      "support": 9.0
+    },
+    "Parking": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 9.0
+    },
+    "Port": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 8.0
+    },
+    "Railway": {
+      "precision": 0.75,
+      "recall": 0.75,
+      "f1-score": 0.75,
+      "support": 4.0
+    },
+    "River": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1-score": 0.0,
+      "support": 1.0
+    }
+  },
+  "calibration_bins": [
+    {
+      "confidence": 0.2792216092348099,
+      "accuracy": 0.5,
+      "count": 2
+    },
+    {
+      "confidence": 0.33441447218259174,
+      "accuracy": 0.6666666666666666,
+      "count": 3
+    },
+    {
+      "confidence": 0.45141928394635517,
+      "accuracy": 0.3333333333333333,
+      "count": 3
+    },
+    {
+      "confidence": 0.5769395530223846,
+      "accuracy": 1.0,
+      "count": 2
+    },
+    {
+      "confidence": 0.6599441568056742,
+      "accuracy": 0.6666666666666666,
+      "count": 6
+    },
+    {
+      "confidence": 0.7539485037326813,
+      "accuracy": 0.9,
+      "count": 10
+    },
+    {
+      "confidence": 0.8525888323783875,
+      "accuracy": 0.7142857142857143,
+      "count": 7
+    },
+    {
+      "confidence": 0.9630150279002403,
+      "accuracy": 0.9552238805970149,
+      "count": 67
+    }
+  ]
+}

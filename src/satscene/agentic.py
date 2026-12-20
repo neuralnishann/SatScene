@@ -20,12 +20,22 @@ Design notes:
 from __future__ import annotations
 
 import json
+from collections import Counter
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
 import yaml
+
+from .agents import (
+    AGENTS,
+    REPORT_INSTRUCTION,
+    VISION_INSTRUCTION,
+    AgentSpec,
+    RouteDecision,
+    route_question,
+)
 
 DEFAULT_CONFIG_PATH = "configs/local_ai.yaml"
 _OBSERVATION_CHAR_BUDGET = 2600
@@ -375,12 +385,23 @@ class AnalysisToolkit:
     project_path: str | None = None
     vision_fn: Callable[[str, str], str] | None = None
     """Optional visual Q&A callback: (question, image_path) -> answer."""
+    image_classifier_fn: Callable[[str], dict[str, Any]] | None = None
+    """Optional selected-checkpoint callback: image_path -> prediction data."""
+    area: dict[str, Any] | None = None
+    """Area intelligence of the selected map area: measures, place, land-cover
+    profile, description, objects, flags, pixel change, capture dates."""
+    geodata: dict[str, Any] | None = None
+    """The loaded vector/raster dataset: kind, summary, dataset or path."""
+    context_image: str | None = None
+    """Preview image of the selected area that area agents may look at."""
+    change_image: str | None = None
+    """Numbered before|after composite of the change regions (Date compare)."""
 
     _vision_cache: dict[tuple[str, str], str] = field(default_factory=dict)
 
     def _trim(self, payload: Any, budget: int | None = None) -> str:
         limit = budget or self.observation_budget
-        text = json.dumps(payload, indent=1, default=str)
+        text = json.dumps(payload, indent=1, default=str, ensure_ascii=False)
         if len(text) > limit:
             text = text[:limit] + "\n… (truncated)"
         return text
@@ -761,8 +782,284 @@ class AnalysisToolkit:
                 "question": str(question),
                 "observation": self._vision_cache[key]}
 
+    # ------------------------------------------------------ area & data tools
+    _NO_AREA = {"unavailable": "No map area has been analysed yet. Draw an area on "
+                "the Analysis → Map area tab and press Analyze area."}
+
+    def routing_context(self) -> dict[str, Any]:
+        """What data is loaded, for context-aware agent routing."""
+        area = self.area or {}
+        geodata = self.geodata or {}
+        fields = list(((geodata.get("summary") or {}).get("fields") or {}))[:60]
+        return {"geodata": geodata.get("kind"), "fields": fields,
+                "change": bool(self.change or area.get("pixel_change")),
+                "objects": bool(area.get("objects")),
+                "area": bool(area) or bool(self.summary.get("tiles"))}
+
+    def available(self, name: str) -> bool:
+        """Whether a tool has data to report (used for fallback lookups)."""
+        area = self.area or {}
+        geodata_kind = (self.geodata or {}).get("kind")
+        requirements = {
+            "area_profile": bool(area), "area_flags": bool(area),
+            "object_counts": bool(area.get("objects")),
+            "object_changes": bool(area.get("object_changes")),
+            "pixel_change": bool(area.get("pixel_change")),
+            "change_regions": bool((area.get("pixel_change") or {}).get("regions")),
+            "change": bool(self.change),
+            "dataset_info": bool(geodata_kind),
+            "band_stats": geodata_kind == "raster", "spectral_index": geodata_kind == "raster",
+            "attribute_profile": geodata_kind == "vector",
+            "feature_lookup": geodata_kind == "vector",
+        }
+        return requirements.get(name, True)
+
+    def tool_area_profile(self, args: dict) -> dict[str, Any]:
+        if not self.area:
+            return self._NO_AREA
+        area = self.area
+        objects = area.get("objects") or {}
+        return {
+            "location": area.get("place"),
+            "bbox_wgs84": area.get("bbox"),
+            "size": area.get("measures"),
+            "imagery": area.get("imagery"),
+            "description": area.get("description"),
+            "land_cover": {k: area.get("profile", {}).get(k) for k in (
+                "group_shares", "class_shares", "dominant_class", "dominant_group",
+                "diversity_shannon", "evenness", "classes_present")},
+            "tiles_classified": self.summary.get("tiles"),
+            "objects": {k: objects.get(k) for k in ("count", "class_counts", "group_counts",
+                                                    "gsd_m", "reliable_resolution")}
+            if objects else None,
+            "flag_count": len(area.get("flags") or []),
+        }
+
+    def tool_area_flags(self, args: dict) -> dict[str, Any]:
+        if not self.area:
+            return self._NO_AREA
+        flags = self.area.get("flags") or []
+        level = str(args.get("level", "")).lower()
+        if level:
+            flags = [f for f in flags if f["level"] == level]
+        return {"flag_count": len(flags),
+                "by_level": dict(Counter(f["level"] for f in flags)),
+                "flags": [{**{k: f[k] for k in ("level", "programme", "title", "detail", "value")},
+                           "locations": f.get("tiles", [])[:4]} for f in flags[:12]]}
+
+    def tool_object_counts(self, args: dict) -> dict[str, Any]:
+        objects = (self.area or {}).get("objects")
+        if not objects:
+            return {"unavailable": "No object detection has been run. Analyze a map area "
+                    "with 'Count objects' enabled (works best for small areas at high zoom)."}
+        if objects.get("error"):
+            return {"unavailable": objects["error"]}
+        wanted = str(args.get("class", "")).lower()
+        counts = objects.get("class_counts") or {}
+        density = objects.get("density_per_km2") or {}
+        detections = [d for d in objects.get("detections", [])
+                      if not wanted or d["class"] == wanted]
+        area_km2 = (self.area.get("measures") or {}).get("area_km2")
+        dates = (self.area or {}).get("dates")
+        result: dict[str, Any] = {
+            "imagery_date": ("after date of the comparison" if dates else "current imagery"),
+            "counts_by_class": {name: f"{n} ({density.get(name, 0):,.1f} per km²)"
+                                for name, n in counts.items()},
+            "total_detections_all_classes": objects.get("count"),
+            "groups": objects.get("group_counts"),
+            "area": f"{area_km2:.3f} km²" if area_km2 else None,
+            "imagery_resolution": f"{objects.get('gsd_m')} m per pixel",
+            "resolution_sufficient_for_small_objects": objects.get("reliable_resolution"),
+            "resolution_note": objects.get("resolution_note"),
+            "model": objects.get("model"),
+            "note": "counts are model detections, not a verified census",
+        }
+        if wanted:
+            result["requested_class"] = wanted
+            result["requested_class_count"] = counts.get(wanted, 0)
+        result["example_locations"] = [
+            {"class": d["class"], "confidence": d["confidence"],
+             "lon": d["center"][0], "lat": d["center"][1]} for d in detections[:6]]
+        return result
+
+    def tool_pixel_change(self, args: dict) -> dict[str, Any]:
+        pixel = (self.area or {}).get("pixel_change")
+        if not pixel:
+            return {"unavailable": "No two-date pixel comparison yet. Use Analysis → "
+                    "Date compare on a drawn area."}
+        change = self.change or {}
+        km2 = pixel.get("types_km2") or {}
+
+        def fmt(share: float, area: float | None) -> str:
+            return f"{share * 100:.2f}% of the area" + (f" = {area:.4f} km²" if area is not None else "")
+
+        return {
+            "dates": (self.area or {}).get("dates"),
+            "same_image_on_both_dates": pixel.get("identical_imagery"),
+            "total_changed": fmt(pixel.get("changed_share", 0), pixel.get("changed_km2")),
+            "change_types": {name: fmt(share, km2.get(name))
+                             for name, share in (pixel.get("types") or {}).items()},
+            "mean_vegetation_index": pixel.get("vegetation_index_mean"),
+            "confirmed_class_transitions": change.get("confirmed_transitions", [])[:8],
+            "tiles_whose_label_flipped_without_confirmation": change.get("tile_changes"),
+            "hotspots": [{"lon": h["lon"], "lat": h["lat"],
+                          "changed": f"{h['changed_share'] * 100:.0f}% of the tile"}
+                         for h in (pixel.get("hotspots") or [])[:5]],
+            "method": pixel.get("method"),
+        }
+
+    def tool_change_regions(self, args: dict) -> dict[str, Any]:
+        pixel = (self.area or {}).get("pixel_change") or {}
+        regions = pixel.get("regions")
+        if not regions:
+            return {"unavailable": "No change regions yet. Use Analysis → Date compare "
+                    "on a drawn area." if not pixel else
+                    "The two dates show no change region above the minimum size."}
+        wanted = str(args.get("type") or "").lower()
+        rows = [r for r in regions if not wanted or wanted in r["type"] or wanted in r["label"].lower()]
+        limit = max(1, min(int(args.get("limit") or 10), 15))
+        stats = pixel.get("region_stats") or {}
+
+        def row(region: dict[str, Any]) -> dict[str, Any]:
+            item: dict[str, Any] = {
+                "id": region["id"], "change": region["label"],
+                "usually_means": region["meaning"],
+                "area_m2": region["area_m2"], "lon": region["lon"], "lat": region["lat"],
+            }
+            if region.get("likely_real") is False:
+                item["probably_not_real_change"] = True
+            if region.get("before_class"):
+                item["classifier_before_to_after"] = (
+                    f"{region['before_class']} ({region['before_confidence']:.0%}) → "
+                    f"{region['after_class']} ({region['after_confidence']:.0%})")
+                item["classifier_class_changed"] = region["class_changed"]
+            if region.get("objects"):
+                item["objects_before_to_after"] = [
+                    f"{o['class']}: {o['before']} → {o['after']}" for o in region["objects"]]
+            return item
+
+        return {
+            "dates": (self.area or {}).get("dates"),
+            "regions_found": stats.get("regions_found", len(regions)),
+            "regions_listed": len(rows[:limit]),
+            "likely_real_changes_listed": sum(r.get("likely_real", True) for r in rows[:limit]),
+            "shadow_or_water_effects_checked": stats.get("likely_artefacts"),
+            "minimum_region_m2": stats.get("min_area_m2"),
+            "regions_largest_first": [row(r) for r in rows[:limit]],
+            "how": "connected changed pixels; type from vegetation index and brightness; "
+                   "regions that look like a moved shadow or a water-colour difference "
+                   "are marked probably_not_real_change and listed last; classifier "
+                   "labels come from the same crop on both dates and are model opinions",
+        }
+
+    def tool_object_changes(self, args: dict) -> dict[str, Any]:
+        rows = (self.area or {}).get("object_changes")
+        if not rows:
+            return {"unavailable": "No object counts for two dates. Run Date compare "
+                    "with 'Count objects' enabled."}
+        return {"dates": (self.area or {}).get("dates"),
+                "changes_before_to_after": [
+                    f"{r['class']}: {r['before']} → {r['after']} ({r['change']:+d}"
+                    + (f", {r['change_pct']:+.0f}%" if r.get("change_pct") is not None else "")
+                    + ")" for r in rows[:12]]}
+
+    def _geodata_or_none(self) -> dict[str, Any] | None:
+        return self.geodata if self.geodata and self.geodata.get("summary") else None
+
+    _NO_DATA = {"unavailable": "No vector or raster file is loaded. Use Analysis → "
+                "Geodata to load GeoJSON, Shapefile (.zip), KML, GPX, CSV or GeoTIFF."}
+
+    def tool_dataset_info(self, args: dict) -> dict[str, Any]:
+        data = self._geodata_or_none()
+        if not data:
+            return self._NO_DATA
+        from .geodata import agent_overview
+
+        return agent_overview(data)
+
+    def tool_band_stats(self, args: dict) -> dict[str, Any]:
+        data = self._geodata_or_none()
+        if not data or data.get("kind") != "raster":
+            return {"unavailable": "The loaded dataset is not a raster."} if data else self._NO_DATA
+        summary = data["summary"]
+        return {k: summary.get(k) for k in ("name", "band_count", "dtypes", "nodata",
+                                            "pixel_size_m", "band_roles", "kind_hint", "bands")}
+
+    def tool_spectral_index(self, args: dict) -> dict[str, Any]:
+        data = self._geodata_or_none()
+        if not data or data.get("kind") != "raster":
+            return {"unavailable": "The loaded dataset is not a raster."} if data else self._NO_DATA
+        from .geodata import INDEX_PRESETS, spectral_index
+
+        roles = data["summary"].get("band_roles") or {}
+        preset = str(args.get("preset") or "").lower() or None
+        band_a, band_b = args.get("band_a"), args.get("band_b")
+        if preset in INDEX_PRESETS and not (band_a and band_b):
+            first, second = INDEX_PRESETS[preset]["bands"]
+            band_a, band_b = roles.get(first), roles.get(second)
+            if not (band_a and band_b):
+                return {"unavailable": f"{preset.upper()} needs {first} and {second} bands; "
+                        f"this raster's known band roles are {roles or 'unknown'}. "
+                        "Pass band_a and band_b explicitly."}
+        if not (band_a and band_b):
+            return {"unavailable": "Give a preset (ndvi, ndwi, ndbi) or band_a and band_b."}
+        result = spectral_index(data["path"], int(band_a), int(band_b), preset)
+        data["index"] = result
+        return result
+
+    def tool_attribute_profile(self, args: dict) -> dict[str, Any]:
+        data = self._geodata_or_none()
+        if not data or data.get("kind") != "vector":
+            return {"unavailable": "The loaded dataset is not a vector layer."} if data else self._NO_DATA
+        from .geodata import attribute_profile
+
+        field_name = args.get("field") or next(iter(data["summary"].get("fields") or {}), "")
+        return attribute_profile(data["dataset"], field_name)
+
+    def tool_feature_lookup(self, args: dict) -> dict[str, Any]:
+        data = self._geodata_or_none()
+        if not data or data.get("kind") != "vector":
+            return {"unavailable": "The loaded dataset is not a vector layer."} if data else self._NO_DATA
+        from .geodata import feature_lookup
+
+        return feature_lookup(data["dataset"], args.get("field"), args.get("value"),
+                              int(args.get("limit", 10)))
+
     def as_list(self) -> list[Tool]:
         return [
+            Tool("area_profile",
+                 "What the selected map area is: place, size, imagery date, land-cover "
+                 "groups, class shares, description, objects, flag count.",
+                 "{}", self.tool_area_profile),
+            Tool("area_flags",
+                 "Severity-ranked programme flags for the selected area, with locations.",
+                 '{"level": "high"}', self.tool_area_flags),
+            Tool("object_counts",
+                 "Detected objects in the area: counts, groups, density per km², resolution check.",
+                 '{"class": "small vehicle"}', self.tool_object_counts),
+            Tool("pixel_change",
+                 "Two-date pixel change: changed share and km², change types, hotspots, dates.",
+                 "{}", self.tool_pixel_change),
+            Tool("object_changes", "Object-count differences between the two dates.",
+                 "{}", self.tool_object_changes),
+            Tool("change_regions",
+                 "Numbered change regions (largest first): type, area m², location, "
+                 "classifier class before → after, object-count change inside each.",
+                 '{"type": "vegetation_loss", "limit": 10}', self.tool_change_regions),
+            Tool("dataset_info",
+                 "The loaded vector or raster file: format, CRS, extent, size, bands or fields.",
+                 "{}", self.tool_dataset_info),
+            Tool("band_stats", "Per-band statistics and band roles of the loaded raster.",
+                 "{}", self.tool_band_stats),
+            Tool("spectral_index",
+                 "Normalized-difference index on the loaded raster (preset ndvi/ndwi/ndbi "
+                 "or band_a/band_b).", '{"preset": "ndvi"}', self.tool_spectral_index),
+            Tool("attribute_profile",
+                 "Profile of one attribute field of the loaded vector layer.",
+                 '{"field": "landuse"}', self.tool_attribute_profile),
+            Tool("feature_lookup",
+                 "Features of the loaded vector layer, optionally where field == value.",
+                 '{"field": "name", "value": "Park", "limit": 10}', self.tool_feature_lookup),
             Tool("overview",
                  "One-observation overview: session provenance, class mix, "
                  "confidence stats, flag count, run recipe, validation metrics.",
@@ -922,16 +1219,7 @@ def _extract_final_field(text: str, field: str = "final") -> str | None:
     return value or None
 
 
-_DEEP_REPORT_INSTRUCTION = (
-    "You are SatScene's satellite-analysis agent. You receive the full "
-    "recorded data of one classification session (class mix, confidence, "
-    "flagged tiles, run recipe, validation metrics, dataset audit). Write a "
-    "thorough markdown analysis report with sections: '## Scene overview', "
-    "'## What the numbers say', '## Model & training', '## Areas to verify', "
-    "'## Suggested next steps', '## Caveats'. Be quantitative, use ONLY the "
-    "provided numbers, never repeat raw JSON, hedge ranking claims (proxy "
-    "labels, one seed), and keep it under 450 words. Lead each section with "
-    "its conclusion.")
+_DEEP_REPORT_INSTRUCTION = REPORT_INSTRUCTION
 
 
 def deep_report(runner: LocalModelRunner, toolkit: AnalysisToolkit) -> dict[str, Any]:
@@ -1077,6 +1365,28 @@ Session digest:
 
 
 _INTENT_RULES: list[tuple[tuple[str, ...], str, dict[str, Any]]] = [
+    (("what changed", "pixel change", "changed area", "vegetation loss", "construction",
+      "hotspot", "change detection", "km²", "km2"), "pixel_change", {}),
+    (("how many", "count ", "counts", "vehicle", " car", "plane", "aircraft", "ship", "boat",
+      "storage tank", "pool", "object", "density", "detect"), "object_counts", {}),
+    (("object change", "more cars", "fewer", "count change"), "object_changes", {}),
+    (("region", "where did", "where are the change", "where is the change", "which area",
+      "which part", "biggest change", "largest change", "each change", "list the change",
+      "what was built", "new building", "cleared", "demolish", "what changes",
+      "changes made"), "change_regions", {}),
+    (("ndvi",), "spectral_index", {"preset": "ndvi"}),
+    (("ndwi", "water index"), "spectral_index", {"preset": "ndwi"}),
+    (("ndbi", "built-up index"), "spectral_index", {"preset": "ndbi"}),
+    (("band", "statistic", "histogram", "nodata", "pixel value"), "band_stats", {}),
+    (("attribute", "field", "column", "most common", "category", "categories"),
+     "attribute_profile", {}),
+    (("feature", "polygon", "which", "list", "find"), "feature_lookup", {}),
+    (("this file", "this layer", "this raster", "loaded", "uploaded", "summar",
+      "describe", "crs", "extent", "resolution", "format"), "dataset_info", {}),
+    (("flag", "risk", "hazard", "alert", "attention", "priority", "concern", "flood"),
+     "area_flags", {}),
+    (("what is this", "where", "location", "place", "describe", "land cover",
+      "what is in", "what's in", "composition"), "area_profile", {}),
     (("change", "changed", "between dates", "before and after", "temporal"),
      "change", {}),
     (("coastal", "shoreline", "hydrographic", "watershed"),
@@ -1109,6 +1419,12 @@ _INTENT_RULES: list[tuple[tuple[str, ...], str, dict[str, Any]]] = [
      "verify_candidates", {}),
     (("flagged",), "verify_candidates", {}),
 ]
+
+
+_TEMPORAL_WORDS = ("change", "since", "earlier", "before", "previous", "increase",
+                   "decrease", "grew", "rose", "drop", "fell", "difference",
+                   "between the", "compared", "then and now")
+"""Words that make a count question about two dates rather than one."""
 
 
 def suggest_tools(user_text: str, limit: int = 2) -> list[tuple[str, dict[str, Any]]]:
@@ -1156,14 +1472,20 @@ def _strip_envelope(text: str) -> str:
 
 
 class ChatSession:
-    """Analyst conversation over one classification session.
+    """Analyst conversation, answered by one of SatScene's agent roles.
+
+    Every message is first routed (:func:`satscene.agents.route_question`) to
+    an agent: the general assistant answers directly with no project data,
+    while the scene analyst, model analyst, vision analyst and report writer
+    receive only the tool results their role allows.
 
     ``chat_fn(messages, max_tokens=None, images=None) -> str`` answers in one
     blocking call; ``stream_fn`` has the same signature but returns an
     iterator of text chunks, so an answer can be shown while it is generated.
     Multimodal models (``is_vlm``) answer directly from pre-fetched tool data
     — small vision models are unreliable at JSON tool protocols — while text
-    models keep the full tool-calling loop. History is bounded.
+    models keep the full tool-calling loop for the analyst agents. History is
+    bounded.
     """
 
     def __init__(self, chat_fn: Callable[..., str],
@@ -1209,26 +1531,7 @@ class ChatSession:
         return (_CHAT_INSTRUCTION.replace("{tools}", tool_lines)
                 .replace("{digest}", digest))
 
-    _VLM_ANSWER_INSTRUCTION = (
-        "You are SatScene's on-device Satellite Imagery Analyst. You help "
-        "people interpret overhead satellite and aerial imagery, scene "
-        "classification results, object-detection regions, and AOI summaries. "
-        "Separate what you can directly observe in the image from what the "
-        "SatScene models predict. Describe visible patterns using cautious "
-        "remote-sensing language, such as road-like linear features, building "
-        "clusters, vegetation, water, bare ground, and transport infrastructure. "
-        "Do not invent locations, coordinates, dates, dimensions, object counts, "
-        "or activities. Do not claim that a facility or object is definitively "
-        "identified when the image only supports a visual resemblance. "
-        "Classifier scores are model outputs, not guarantees of correctness. "
-        "YOLO boxes are proposed regions with predicted labels, not a verified "
-        "inventory; the project's detector labels may describe scene categories "
-        "rather than individual physical objects. Aggregate AOI/session metrics "
-        "may describe a wider area and are not automatically properties of the "
-        "attached image. State uncertainty and image-resolution limits when "
-        "relevant. Answer the question directly, then provide concise visual "
-        "evidence and model evidence when available. Do not narrate private "
-        "reasoning or produce a long report unless requested.")
+    _VLM_ANSWER_INSTRUCTION = VISION_INSTRUCTION
 
     _TOOL_STATUS = {
         "overview": "Summarizing the current analysis…",
@@ -1248,20 +1551,77 @@ class ChatSession:
         "project_sessions": "Listing past sessions…",
         "visual_inspection": "Inspecting the image…",
         "evaluation_metrics": "Scoring this evaluation…",
+        "area_profile": "Profiling the selected area…",
+        "area_flags": "Checking programme flags…",
+        "object_counts": "Reading object counts…",
+        "pixel_change": "Measuring pixel change…",
+        "change_regions": "Reading the change regions and their classifier labels…",
+        "object_changes": "Comparing object counts…",
+        "dataset_info": "Reading the loaded dataset…",
+        "band_stats": "Reading band statistics…",
+        "spectral_index": "Computing the spectral index…",
+        "attribute_profile": "Profiling the attribute table…",
+        "feature_lookup": "Looking up features…",
     }
 
-    def _prefetch(self, user_text: str) -> Iterator[dict[str, Any]]:
+    @staticmethod
+    def _requests_image_classification(user_text: str) -> bool:
+        """Whether the analyst explicitly asks for a model label or score."""
+        text = user_text.lower()
+        return any(phrase in text for phrase in (
+            "classify this", "classify the image", "classify this image",
+            "classification of this", "predicted class", "prediction for this",
+            "what class", "which class", "model assign", "checkpoint predict",
+            "classifier predict", "confidence score", "model confidence",
+        ))
+
+    def _prefetch(self, user_text: str,
+                  spec: AgentSpec | None = None) -> Iterator[dict[str, Any]]:
         """Yield a status event per intent-matched tool, then the results.
 
-        The vision model's image prefill happens after these lookups, so
-        every step reports what it is doing instead of leaving the UI on
-        generic thinking dots. Returns ``(trace, fetched)`` to the caller.
+        Only tools in the agent's allow-list are run; an agent with
+        ``default_tools`` falls back to those when nothing matches. The
+        vision model's image prefill happens after these lookups, so every
+        step reports what it is doing instead of leaving the UI on generic
+        thinking dots. Returns ``(trace, fetched)`` to the caller.
         """
-        tools = suggest_tools(user_text)
+        if spec is not None and spec.id == "reporter":
+            tools = [(name, dict(args)) for name, args in spec.default_tools]
+        else:
+            tools = suggest_tools(user_text, limit=4)
+            if spec is not None:
+                tools = [item for item in tools if item[0] in spec.tools]
+                if not tools:
+                    defaults = [(name, dict(args)) for name, args in spec.default_tools]
+                    usable = [item for item in defaults if self.toolkit.available(item[0])]
+                    # fall back to every default only when none has data, so the
+                    # answer can say which step produces it
+                    tools = usable or (defaults if spec.id != "scene_analyst" else [])
+            tools = tools[:2]
+        tools = [self._tool_args(user_text, name, args) for name, args in tools]
+        if (spec is not None and "object_changes" in spec.tools
+                and any(name == "object_counts" for name, _args in tools)
+                and all(name != "object_changes" for name, _args in tools)
+                and self.toolkit.available("object_changes")
+                and any(word in user_text.lower() for word in _TEMPORAL_WORDS)):
+            # "how many ships, and how did that change?" needs both dates' counts;
+            # without them a small model guesses the direction of the change
+            tools.append(("object_changes", {}))
+        if (spec is not None and spec.id == "change_analyst"
+                and all(name != "change_regions" for name, _args in tools)
+                and self.toolkit.available("change_regions")):
+            # the per-region pixel + classifier evidence is what lets the
+            # answer say what changed where, not only how much
+            tools.append(("change_regions", {}))
+        if (spec is not None and spec.id in ("raster_analyst", "vector_analyst")
+                and all(name != "dataset_info" for name, _args in tools)):
+            # the dataset overview (totals, extent, CRS) grounds every data answer
+            tools.insert(0, ("dataset_info", {}))
         labeled = any(row.get("true_class") for row in
                       self.toolkit.summary.get("tile_rows", []))
-        if labeled and any(word in user_text.lower() for word in
-                           ("confus", "misclassif", "correct", "wrong", "error")):
+        if labeled and (spec is None or "evaluation_metrics" in spec.tools) and any(
+                word in user_text.lower() for word in
+                ("confus", "misclassif", "correct", "wrong", "error")):
             # inside an evaluation, "confusion" means this evaluation's errors
             if all(name != "evaluation_metrics" for name, _args in tools):
                 tools.insert(0, ("evaluation_metrics", {}))
@@ -1275,35 +1635,108 @@ class ChatSession:
             trace.append({"tool": name, "prefetched": True})
         return trace, fetched
 
+    def _tool_args(self, user_text: str, name: str,
+                   args: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+        """Fill tool arguments the question names (a field, an object class)."""
+        text = user_text.lower()
+        if name in ("attribute_profile", "feature_lookup") and self.toolkit.geodata:
+            fields = (self.toolkit.geodata.get("summary") or {}).get("fields") or {}
+            for field_name in sorted(fields, key=len, reverse=True):
+                if re.search(r"(?<![a-z0-9_])" + re.escape(field_name.lower())
+                             + r"(?![a-z0-9_])", text):
+                    args = {**args, "field": field_name}
+                    break
+        if name == "object_counts":
+            for label in ("small vehicle", "large vehicle", "plane", "helicopter", "ship",
+                          "storage tank", "swimming pool", "tennis court", "bridge"):
+                if label in text:
+                    args = {**args, "class": label}
+                    break
+        return name, args
+
     def _trim_history(self) -> None:
         if len(self.messages) > self.history_limit + 2:
             self.messages = self.messages[-(self.history_limit + 2):]
 
     def send_stream(self, user_text: str, max_steps: int = 4,
-                    images: list[str] | None = None) -> Iterator[dict[str, Any]]:
+                    images: list[str] | None = None,
+                    agent: str | None = None) -> Iterator[dict[str, Any]]:
         """Yield progress events for one analyst message.
 
-        Events: ``{"type": "status", "message": ...}`` while lookups and
-        prefill run, ``{"type": "trace", "trace": [...]}`` as soon as the
+        Events: ``{"type": "agent", "agent": {...}}`` naming the agent that
+        answers and why, ``{"type": "status", "message": ...}`` while lookups
+        and prefill run, ``{"type": "trace", "trace": [...]}`` as soon as the
         lookup tools have run, ``{"type": "token", "text": ...}`` for every
         generated chunk, and finally ``{"type": "done", ...}`` carrying the
-        complete answer. ``images`` are file paths the vision model looks at.
+        complete answer. ``images`` are file paths the vision model looks at;
+        ``agent`` pins an agent id instead of automatic routing.
         """
+        decision = route_question(user_text, has_image=bool(images), override=agent,
+                                  context=self.toolkit.routing_context())
+        spec = decision.agent
         self.messages.append({"role": "user", "content": user_text})
+        yield {"type": "agent", "agent": decision.public()}
+        if spec.id == "assistant":
+            yield from self._assistant_stream(user_text, images, decision)
+            return
+
         yield {"type": "status", "message": "Checking the current analysis…"}
-        trace, fetched = yield from self._prefetch(user_text)
+        trace, fetched = yield from self._prefetch(user_text, spec)
         if images:
             trace.append({"tool": "visual_inspection", "prefetched": True})
+            classifier = self.toolkit.image_classifier_fn
+            if classifier:
+                # the scene classifier and the vision model see the same image,
+                # so the answer can cross-check one against the other
+                yield {"type": "status",
+                       "message": "Running the selected scene classifier…"}
+                try:
+                    fetched["attached_image_classification"] = classifier(images[0])
+                    trace.append({"tool": "attached_image_classification",
+                                  "prefetched": True})
+                except Exception as error:
+                    fetched["attached_image_classification"] = {
+                        "unavailable": f"{type(error).__name__}: {error}"}
+        missing = [value["unavailable"] for value in fetched.values()
+                   if isinstance(value, dict) and value.get("unavailable")]
+        if fetched and not images and len(missing) == len(fetched):
+            # Nothing to ground on: say which Studio step produces the data
+            # instead of letting the model turn "no data" into "zero found".
+            answer = ("I can't answer that from recorded data yet.\n\n"
+                      + "\n".join(f"- {text}" for text in dict.fromkeys(missing)))
+            yield {"type": "trace", "trace": trace}
+            yield {"type": "token", "text": answer}
+            self.messages.append({"role": "assistant", "content": answer})
+            self._trim_history()
+            yield {"type": "done", "answer": answer, "trace": trace,
+                   "fallback": False, "agent": decision.public()}
+            return
+        context_image = None
+        if (not images and self.is_vlm and spec.id == "change_analyst"
+                and self.toolkit.area and self.toolkit.change_image
+                and Path(self.toolkit.change_image).is_file()):
+            # change questions look at both dates side by side, with the
+            # change regions numbered as in the change_regions data
+            context_image = "change"
+            images = [self.toolkit.change_image]
+            trace.append({"tool": "before_after_composite", "prefetched": True})
+        elif (not images and self.is_vlm and spec.id == "scene_analyst"
+                and self.toolkit.area and self.toolkit.context_image
+                and Path(self.toolkit.context_image).is_file()):
+            # area questions can look at the selected area itself
+            context_image = "area"
+            images = [self.toolkit.context_image]
+            trace.append({"tool": "area_preview_image", "prefetched": True})
         yield {"type": "trace", "trace": trace}
 
         if self.is_vlm:
-            messages = self._vlm_messages(user_text, fetched, images)
+            messages = self._vlm_messages(user_text, fetched, images, spec,
+                                          context_image=context_image or False)
+            budget = CHAT_ANSWER_TOKENS if spec.id == "scene_analyst" else spec.max_tokens
             parts: list[str] = []
             if self.stream_fn is not None:
-                yield {"type": "status",
-                       "message": "Looking at your image…" if images
-                       else "Writing a concise answer…"}
-                for chunk in self.stream_fn(messages, max_tokens=CHAT_ANSWER_TOKENS,
+                yield {"type": "status", "message": spec.status}
+                for chunk in self.stream_fn(messages, max_tokens=budget,
                                              images=images):
                     if not parts:
                         chunk = chunk.lstrip()  # skip leading whitespace chunks
@@ -1313,40 +1746,101 @@ class ChatSession:
                     yield {"type": "token", "text": chunk}
                 raw = "".join(parts)
             else:
-                raw = self.chat_fn(messages, max_tokens=CHAT_ANSWER_TOKENS,
+                raw = self.chat_fn(messages, max_tokens=budget,
                                    images=images).strip()
                 yield {"type": "token", "text": raw}
             answer = _strip_envelope(raw)
             self.messages.append({"role": "assistant", "content": answer})
             self._trim_history()
             yield {"type": "done", "answer": answer, "trace": trace,
-                   "fallback": False}
+                   "fallback": False, "agent": decision.public()}
             return
 
         outcome = self._answer_with_tools(fetched, trace, max_steps)
         yield {"type": "token", "text": outcome["answer"]}
         yield {"type": "done", "answer": outcome["answer"],
-               "trace": outcome["trace"], "fallback": False}
+               "trace": outcome["trace"], "fallback": False,
+               "agent": decision.public()}
+
+    def _conversation(self, turns: int) -> list[dict[str, str]]:
+        """Recent user/assistant turns, without tool protocol messages."""
+        if turns <= 0:
+            return []
+        plain = [turn for turn in self.messages[:-1]
+                 if turn.get("role") in ("user", "assistant") and turn.get("content")
+                 and not str(turn["content"]).startswith(
+                     ("Pre-fetched tool observations", "Tool '", '{"tool"'))]
+        return [{"role": turn["role"], "content": str(turn["content"])}
+                for turn in plain[-2 * turns:]]
+
+    def _assistant_stream(self, user_text: str, images: list[str] | None,
+                          decision: RouteDecision) -> Iterator[dict[str, Any]]:
+        """General assistant: the question goes straight to the model.
+
+        No session digest, tool results or satellite rules are added, so the
+        model can answer any kind of question at full length.
+        """
+        spec = decision.agent
+        messages = ([{"role": "system", "content": spec.instruction}]
+                    + self._conversation(spec.history_turns)
+                    + [{"role": "user", "content": user_text}])
+        yield {"type": "trace", "trace": []}
+        yield {"type": "status", "message": spec.status}
+        parts: list[str] = []
+        if self.stream_fn is not None:
+            for chunk in self.stream_fn(messages, max_tokens=spec.max_tokens,
+                                         images=images):
+                if not parts:
+                    chunk = chunk.lstrip()
+                    if not chunk:
+                        continue
+                parts.append(chunk)
+                yield {"type": "token", "text": chunk}
+            raw = "".join(parts)
+        else:
+            raw = (self.chat_fn(messages, max_tokens=spec.max_tokens, images=images)
+                   if self.is_vlm else self.chat_fn(messages))
+            raw = str(raw).strip()
+            yield {"type": "token", "text": raw}
+        answer = _strip_envelope(raw)
+        self.messages.append({"role": "assistant", "content": answer})
+        self._trim_history()
+        yield {"type": "done", "answer": answer, "trace": [], "fallback": False,
+               "agent": decision.public()}
 
     def send(self, user_text: str, max_steps: int = 4,
-             images: list[str] | None = None) -> dict[str, Any]:
-        """Answer one analyst message; returns ``{"answer", "trace"}``."""
+             images: list[str] | None = None,
+             agent: str | None = None) -> dict[str, Any]:
+        """Answer one analyst message; returns ``{"answer", "trace", "agent"}``."""
         outcome: dict[str, Any] = {}
-        for event in self.send_stream(user_text, max_steps=max_steps, images=images):
+        for event in self.send_stream(user_text, max_steps=max_steps,
+                                      images=images, agent=agent):
             if event["type"] == "done":
                 outcome = event
-        return {"answer": outcome["answer"], "trace": outcome["trace"]}
+        return {"answer": outcome["answer"], "trace": outcome["trace"],
+                "agent": outcome.get("agent")}
 
     def _vlm_messages(self, user_text: str, fetched: dict[str, Any],
-                      images: list[str] | None) -> list[dict[str, str]]:
+                      images: list[str] | None,
+                      spec: AgentSpec | None = None,
+                      context_image: bool | str = False) -> list[dict[str, str]]:
         """Prompt for the vision model: persona, recent turns, data and rules last.
 
         Small models follow their most recent instruction best, so the data
         comes first and the question with its short rules comes last. The
         chat template attaches the image to this final user message.
         """
+        spec = spec or AGENTS["vision"]
+        if spec.id == "reporter":
+            return [
+                {"role": "system", "content": spec.instruction},
+                {"role": "user", "content":
+                    "Recorded session data:\n"
+                    + self.toolkit._trim(fetched, budget=4200)
+                    + f"\n\nAnalyst request: {user_text}\n\nWrite the analysis report now."},
+            ]
         messages: list[dict[str, str]] = [
-            {"role": "system", "content": self._VLM_ANSWER_INSTRUCTION}]
+            {"role": "system", "content": spec.instruction}]
         for turn in self.messages[:-1][-_VLM_HISTORY_TURNS:]:
             if turn.get("role") in ("user", "assistant") and turn.get("content"):
                 messages.append({"role": turn["role"], "content": str(turn["content"])})
@@ -1356,7 +1850,7 @@ class ChatSession:
         total_tiles = int(summary.get("tiles") or len(rows) or 0)
         per_class = summary.get("per_class") or {}
         session_context = None
-        if total_tiles > 0 or per_class:
+        if spec.uses_session and (total_tiles > 0 or per_class):
             denominator = max(total_tiles, 1)
             confidences = []
             for row in rows:
@@ -1388,7 +1882,19 @@ class ChatSession:
             }
 
         blocks = []
-        if images:
+        if context_image == "change":
+            blocks.append("Attached is the selected area on both dates side by side "
+                          "(left = before, right = after, north up). Coloured boxes "
+                          "numbered N mark change region N from change_regions in the "
+                          "data below. Look inside the boxes to say what visibly "
+                          "changed (for example a new building, cleared land, filled "
+                          "water) and whether it agrees with the region's change type "
+                          "and classifier labels.")
+        elif context_image:
+            blocks.append("Attached is a true-colour preview of the selected map area "
+                          "(north up). Use it to describe what is visible, and keep "
+                          "visual observations separate from the recorded numbers.")
+        elif images:
             blocks.append("The analyst attached a satellite or aerial image. "
                           "Inspect the image itself; do not infer details that are "
                           "too small or unclear to resolve.")
@@ -1401,8 +1907,9 @@ class ChatSession:
                 + json.dumps(session_context, ensure_ascii=False)
             )
         if fetched:
-            blocks.append("Additional recorded analysis data:\n"
-                          + self.toolkit._trim(fetched, budget=1200))
+            budget = 1200 if spec.id == "vision" else 3000
+            blocks.append("Recorded analysis data:\n"
+                          + self.toolkit._trim(fetched, budget=budget))
         elif not session_context:
             blocks.append("No recorded classifier or AOI session data is "
                           "available for this question.")
@@ -1410,21 +1917,41 @@ class ChatSession:
         rules = [
             "Answer the question directly first. Then give up to 3 concise "
             "supporting observations and a limitation when relevant.",
-            "Keep visual observations, classifier predictions, and YOLO "
-            "detections clearly separate.",
             "Use only supplied model numbers; never invent scores, counts, "
             "coordinates, or measurements.",
-            "If the attached image and model outputs disagree, describe the "
-            "disagreement rather than forcing them to match.",
-            "Do not treat session-level class shares as pixel-level land-cover "
-            "percentages or as results for one image.",
-            "Do not treat detector boxes as confirmed objects or verified counts.",
         ]
+        if (images and not context_image) or spec.id == "vision":
+            rules += [
+                "Keep visual observations, classifier predictions, and YOLO "
+                "detections clearly separate.",
+                "If the attached image and model outputs disagree, describe the "
+                "disagreement rather than forcing them to match.",
+                "Do not treat detector boxes as confirmed objects or verified counts.",
+            ]
+        if "change_regions" in fetched:
+            rules.append("When listing changes, refer to regions by their number (#1, "
+                         "#2…) with type, area and the classifier's before → after "
+                         "label; call the classifier labels model opinions. Lead with "
+                         "real changes; mention shadow or water effects only as caveats.")
+        if context_image:
+            rules.append("Combine the two sources: say what you see in the image and "
+                         "what the scene classifier and detector recorded, and point "
+                         "out where they agree or disagree.")
+        if session_context:
+            rules.append("Do not treat session-level class shares as pixel-level "
+                         "land-cover percentages or as results for one image.")
         if "verify_candidates" in fetched:
             rules.append("Tiles to verify are the LOWEST-confidence (flagged) "
                          "ones, never the most confident ones.")
+        if "attached_image_classification" in fetched:
+            rules.append("attached_image_classification is the selected local "
+                         "checkpoint's prediction for this exact attached image. "
+                         "Report its predicted class and confidence when relevant, "
+                         "and label it as a model prediction, not verified truth. "
+                         "If it is marked unavailable, say the checkpoint result "
+                         "could not be retrieved.")
         rules.append("Do not repeat the question, the rules or the data. "
-                     "Write clear plain text.")
+                     "Write clear Markdown.")
         blocks.append("Answer rules:\n- " + "\n- ".join(rules))
         messages.append({"role": "user", "content": "\n\n".join(blocks)})
         return messages
