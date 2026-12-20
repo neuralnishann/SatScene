@@ -576,7 +576,7 @@ def _refine_region_type(before: np.ndarray, after: np.ndarray, type_id: str) -> 
         # sea); vegetation has blue lowest, sand and concrete have red highest
         red, green, blue = (rgb[:, i].astype(float) for i in range(3))
         deep = (red < 0.6 * blue) & (blue > 20)
-        tinted = (green - red >= 6) & (blue - red >= -2) & (rgb.mean(1) < 200)
+        tinted = (green - red >= 6) & (blue - red >= 15) & (rgb.mean(1) < 200)
         return float((deep | tinted).mean())
 
     water_before, water_after = water(before), water(after)
