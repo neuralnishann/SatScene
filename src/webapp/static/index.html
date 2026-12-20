@@ -22,10 +22,6 @@
   <link rel="stylesheet" href="/static/css/views.css?v=1.4.6">
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/static/css/geo.css?v=1.4.6">
-  <link id="app-favicon" rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=1.2.1">
-  <link rel="stylesheet" href="/static/css/base.css?v=1.2.1">
-  <link rel="stylesheet" href="/static/css/components.css?v=1.2.1">
-  <link rel="stylesheet" href="/static/css/views.css?v=1.2.1">
 </head>
 
 <body>
@@ -265,25 +261,6 @@
 
         <p class="rail-footer">
           SatScene Studio 1.1 · local-first<br>
-          <button v-for="v in views" :key="v.id" class="rail-item" :class="{ 'is-active': view === v.id }"
-            :title="v.label" :aria-current="view === v.id ? 'page' : null" @click="goTo(v.id)">
-            <svg class="icon">
-              <use :href="'#i-' + v.icon" />
-            </svg>
-            <span class="rail-label rail-label--full">{{ v.label }}</span>
-            <span class="rail-label rail-label--short">{{ v.short }}</span>
-            <span v-if="v.id === 'chat' && agent.unread" class="rail-badge">new</span>
-          </button>
-        <div class="rail-spacer"></div>
-          <p class="label">On-device agent</p>
-              {{ agent.loaded ? (agent.multimodal ? 'Vision agent ready' : 'Agent ready') : 'Agent loading' }}
-          <p class="rail-meta rail-label" v-if="agent.context">
-            {{ agent.context.tiles }} tiles in context<span v-if="agent.context.labeled"> · labeled</span>
-          <p class="rail-meta rail-label" v-if="agent.model">{{ agent.model }}</p>
-        <div class="rail-storage" v-if="studioStorage">
-          <p class="label">Studio scratch</p>
-          <p class="rail-meta">{{ studioStorage.total_mb }} MB · {{ studioStorage.files }} files</p>
-          SatScene Studio v1.0 · local-first<br>
           <span :class="db.spatial ? 'text-mint' : ''">geo DB · {{ db.spatial ? 'DuckDB + spatial' : 'DuckDB lon/lat'
             }}</span>
         </p>
@@ -318,7 +295,6 @@
             <span class="dot" :class="agent.loaded ? 'dot--on' : 'dot--idle'"></span>
             <svg class="icon icon--sm"><use href="#i-spark" /></svg>
             <span>{{ agent.loaded ? 'AI agents' : 'Loading AI' }}</span>
-            <span>{{ agent.loaded ? (agent.multimodal ? 'Vision agent' : 'Agent') : 'Agent loading' }}</span>
           </button>
           <button class="btn btn-ghost theme-toggle" type="button" @click="toggleAppearance()"
             :aria-label="appearance === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'"
@@ -344,7 +320,6 @@
             <header class="view-head">
               <div>
                 <p class="kicker">Overview</p>
-                <p class="kicker">Mission control</p>
                 <h2 class="view-title">System overview</h2>
                 <p class="view-lede">Live state of the local satellite-scene workbench: validated classifiers, saved
                   geospatial sessions, analyst review records and the on-device analyst.</p>
@@ -367,7 +342,6 @@
               <section class="stat-grid" aria-label="Key metrics">
                 <div v-for="(k, i) in kpis" :key="k.label" class="stat"
                   :style="{ '--stat-accent': ['var(--accent)', 'var(--mint)', 'var(--amber)', 'var(--violet)'][i % 4] }">
-                  :style="{ '--stat-accent': ['#7d9fbd', '#78ad92', '#c9a56d', '#988fb5'][i % 4] }">
                   <p class="stat-label">{{ k.label }}</p>
                   <p class="stat-value">{{ k.value }}</p>
                   <p class="stat-foot" v-if="k.hint">{{ k.hint }}</p>
@@ -518,8 +492,6 @@
                     <span>{{ c.label }}</span><b v-if="c.badge" :class="{ 'is-best': c.best }">{{ c.badge }}</b>
                   </button>
                 </div>
-                <span class="chip chip--static">{{ selectedRun === 'auto' ? 'auto · best recorded' : selectedRun
-                  }}</span>
                 <button class="btn" :disabled="modelDiagnosticsBusy" @click="loadModelDiagnostics()">
                   <svg class="icon icon--sm">
                     <use href="#i-refresh" />
@@ -530,7 +502,6 @@
 
             <div class="stack">
               <section class="panel" v-if="!modelDiagnostics">
-              <section class="panel" v-if="selectedRun === 'auto' || !modelDiagnostics">
                 <div class="panel-head">
                   <h3>Choose a recorded run</h3>
                   <span class="panel-meta">{{ dashboardRuns.length }} available</span>
@@ -669,8 +640,6 @@
                 <h2 class="view-title">Imagery → scene intelligence</h2>
                 <p class="view-lede">Classify images, evaluate a labeled split, analyse any area you draw on the map,
                   detect change between imagery dates, and inspect vector or raster data — with on-device models and agents.</p>
-                <p class="view-lede">Classify uploaded images, evaluate a labeled split, analyze a georeferenced area
-                  of interest, or compare two aligned dates — all with the selected local checkpoint.</p>
               </div>
               <div class="view-head-actions">
                 <span class="chip chip--static">
@@ -751,12 +720,6 @@
                       <div class="hist-axis"><span v-for="i in 10" :key="i">{{ (i - 1) * 10 }}</span></div>
                       <div class="hist-key"><span><i style="background: var(--accent)"></i>confident</span><span><i style="background: var(--amber)"></i>needs review</span></div>
                     </div>
-                  <div class="kpi-grid">
-                    <div class="kpi"><span>flagged</span><b :class="flags ? 'text-amber' : ''">{{ flags }}</b></div>
-                    <div class="kpi" v-if="evalAccuracy !== null"><span>accuracy (labels)</span><b class="text-mint">{{
-                        evalAccuracy }}</b></div>
-                  <div class="chart-box chart-box--short">
-                    <canvas id="chart-live" role="img" aria-label="Share of predictions by class"></canvas>
                   </div>
                 </section>
               </div>
@@ -784,7 +747,6 @@
 
               <div class="gallery" v-if="itemSource === 'live' && liveItems.length">
                 <article class="gallery-card" v-for="item in liveView" :key="item.index" :class="{ 'is-uncertain': item.uncertain }">
-                <article class="gallery-card" v-for="(item, i) in liveItems" :key="i">
                   <img class="gallery-thumb" :src="item.url" alt="" loading="lazy">
                   <div class="gallery-body">
                     <div class="gallery-head">
@@ -803,7 +765,6 @@
                     </div>
                     <p class="gallery-conf">{{ (item.confidence * 100).toFixed(1) }}% confidence
                       <span class="gallery-margin" v-if="item.margin !== null"> · margin {{ (item.margin * 100).toFixed(0) }} pts</span></p>
-                    <p class="gallery-conf">{{ (item.confidence * 100).toFixed(1) }}% confidence</p>
                     <div class="gallery-topk" v-if="item.top_k && item.top_k.length">
                       <div class="topk-row" v-for="entry in item.top_k" :key="entry[0]">
                         <span>{{ entry[0] }}</span>
@@ -1001,20 +962,6 @@
                             :title="evalStats.names[i] + ' → ' + evalStats.names[j] + ': ' + value">{{ value || '' }}</td>
                         </tr></tbody>
                       </table></div>
-                  <div class="eval-class-table">
-                    <p class="label">Per-class results · all {{ evalClassRows.length }} classes</p>
-                    <div class="table-scroll">
-                      <table class="data-table">
-                        <thead><tr><th>Class</th><th>Images</th><th>Correct</th><th>Accuracy</th></tr></thead>
-                        <tbody>
-                          <tr v-for="row in evalClassRows" :key="row.name">
-                            <td><span class="tag" :style="{ background: colorFor(row.name, 0.16), color: colorFor(row.name) }">{{ row.name }}</span></td>
-                            <td>{{ row.total }}</td>
-                            <td>{{ row.correct }}</td>
-                            <td>{{ (row.accuracy * 100).toFixed(1) }}%</td>
-                          </tr>
-                        </tbody>
-                      </table>
                     </div>
                   </div>
                 </section>
@@ -2074,19 +2021,6 @@
                 <h2 class="view-title">GeoStudio Agent</h2>
                 <p class="view-lede">Ask anything. Each message is routed to the right on-device agent, and nothing
                   leaves this Mac.</p>
-          <section class="view-panel" :class="{ active: view === 'chat' }" aria-label="Agent chat">
-            <header class="view-head">
-                <p class="kicker">On-device analyst</p>
-                <h2 class="view-title">Agent chat</h2>
-                <p class="view-lede">Ask about the current analysis or attach an image for a visual read. Everything
-                  runs locally with Qwen. Answers distinguish scene labels, confidence, tile counts, and CRS-aware
-                  coordinates; evidence sources are listed in each message trace.</p>
-                <p class="chat-context-line" v-if="agent.context">
-                  Active analysis · {{ agent.context.tiles }} tiles
-                  <span v-if="agent.context.location"> · {{ agent.context.location }}</span>
-                  <span v-if="agent.context.crs"> · {{ agent.context.crs }}</span>
-                  <span v-if="agent.context.tile_size"> · {{ agent.context.tile_size }} px tiles / {{ agent.context.stride || agent.context.tile_size }} px stride</span>
-                </p>
               </div>
               <div class="view-head-actions">
                 <span class="agent-pill" :class="{ 'is-ready': agent.loaded }">
@@ -2096,10 +2030,6 @@
                 <button class="btn btn-sm" type="button" :disabled="!messages.length || chatBusy" @click="clearChat()">
                   <svg class="icon icon--sm">
                     <use href="#i-plus" />
-                  {{ agent.loaded ? 'Qwen ready' : 'Loading Qwen' }}
-                <span v-if="agent.context?.change_available" class="chip chip--static chip--on">date context
-                  ready</span>
-                    <use href="#i-trash" />
                   </svg>New chat
                 </button>
               </div>
@@ -2243,70 +2173,6 @@
                   </dl>
                 </section>
               </aside>
-            <div class="chat-shell" :class="{ 'chat-dragging': chatDragging }" @dragover.prevent="chatDragging = true"
-              @dragleave.prevent="chatDragging = false"
-              @drop.prevent="chatDragging = false; onChatDrop($event.dataTransfer.files)">
-              <div id="chat-log" class="chat-transcript" aria-live="polite" aria-label="Conversation">
-                <p v-if="!messages.length" class="chat-placeholder">
-                  Ask about your current analysis, or attach a satellite image and ask the agent to inspect it.
-                  Drag and drop an image anywhere in this panel to attach it.
-                </p>
-                <div v-for="(m, i) in visibleMessages" :key="i" class="bubble" :class="m.role">
-                  <span class="message-author">{{ m.role === 'user' ? 'You' : 'SatScene agent' }}</span>
-                  <img v-if="m.image" :src="m.image" class="chat-image" :alt="m.imageLabel || 'Image attached to chat'">
-                  <span v-if="m.imageLabel" class="image-filename">{{ m.imageLabel }}</span>
-                  <div v-if="m.text" class="whitespace-pre-wrap">{{ m.text }}<span v-if="m.streaming"
-                      class="stream-caret" aria-label="Generating"></span></div>
-                  <div v-if="m.pending && !m.text" class="thinking-state" role="status"
-                    aria-label="Generating response">
-                    <span class="thinking-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-                    <span>{{ m.status || 'Thinking…' }}</span>
-                  <div v-if="m.trace?.length" class="tools">{{ traceSummary(m.trace) }}</div>
-                  <span v-if="m.elapsed !== null && m.elapsed !== undefined" class="message-meta">Generated in {{
-                    m.elapsed }}s</span>
-              <div class="chat-suggestions" aria-label="Suggested chat questions">
-                <span class="suggestion-label">Suggested questions · hover to preview · click to ask</span>
-                <div class="chat-question-list">
-                  <button v-for="chip in chatChips" :key="chip.q" class="chat-question" type="button"
-                    :disabled="chatBusy || (chip.requiresImage && !activeChatImage && !chatImageFile)"
-                    :aria-label="'Ask: ' + chip.label + '. ' + chip.q" @click="send(chip.q)">
-                    <span class="chat-question-text">{{ chip.label }}</span>
-                    <span class="chat-question-action" aria-hidden="true">ASK ↗</span>
-                    <span class="chat-question-prompt" role="tooltip" aria-hidden="true">{{ chip.q }}</span>
-              <div v-if="activeChatImage" class="chat-attachment-preview">
-                <img v-if="activeChatImage.url" :src="activeChatImage.url" :alt="activeChatImage.label">
-                <div class="attachment-details">
-                  <b>{{ activeChatImage.label }}</b>
-                  <span>Active image · sent with each follow-up</span>
-                <button class="attachment-remove" type="button" title="Stop using this image"
-                  aria-label="Stop using this image" :disabled="chatBusy" @click="clearActiveChatImage()">✕</button>
-              <div v-if="chatImageFile" class="chat-attachment-preview">
-                <img v-if="chatImagePreview" :src="chatImagePreview" :alt="chatImageFile.name">
-                <div class="attachment-details">
-                  <b>{{ chatImageFile.name }}</b>
-                  <span>{{ formatFileSize(chatImageFile.size) }} · ready to send</span>
-                <button class="attachment-remove" type="button" title="Remove image" aria-label="Remove image"
-                  @click="removeChatImage()">✕</button>
-              <div class="chat-composer">
-                <input type="file" ref="chatFile" accept=".jpg,.jpeg,.png,.webp,.tif,.tiff" class="hidden"
-                  @change="setChatImage($event.target.files[0]); $event.target.value = ''">
-                <button class="attach-image-button" type="button" title="Attach an image" aria-label="Attach an image"
-                  :disabled="chatBusy" @click="$refs.chatFile.click()">
-                  <svg class="icon icon--sm">
-                    <use href="#i-paperclip" />
-                  </svg>
-                </button>
-                <textarea v-model="chatInput" rows="1" class="input chat-input"
-                  placeholder="Message SatScene about your imagery or results…" aria-label="Message the agent"
-                  @keydown.enter.exact.prevent="send(chatInput); chatInput = ''"></textarea>
-                <button v-if="chatBusy" class="chat-stop-button" type="button" @click="stopChat()">Stop</button>
-                <button v-else class="btn btn-primary chat-send-button" type="button"
-                  :disabled="!chatInput.trim() && !chatImageFile" @click="send(chatInput); chatInput = ''">
-                  <svg class="icon icon--sm">
-                    <use href="#i-send" />
-                  </svg>Send
-                </button>
-              <p class="chat-footnote">{{ chatFootnote }}</p>
             </div>
           </section>
 
@@ -2318,8 +2184,6 @@
                 <h2 class="view-title">Agents &amp; context</h2>
                 <p class="view-lede">The agent roles available to the local model, what each one may read, and exactly
                   which session data the analyst agents see.</p>
-                <h2 class="view-title">Agent context</h2>
-                <p class="view-lede">Exactly what the agent sees when you ask a question about the current analysis.</p>
               </div>
               <div class="view-head-actions">
                 <button class="btn btn-sm" type="button" @click="loadAgentContext()">
@@ -2471,14 +2335,12 @@
 
       <!-- ───────────── floating agent ───────────── -->
       <div v-if="fabOpen && view !== 'chat'" class="fab-panel" role="dialog" aria-label="Quick agent chat">
-      <div v-if="fabOpen" class="fab-panel" role="dialog" aria-label="Quick agent chat">
         <div class="fab-head">
           <b>
             <svg class="icon icon--sm text-cyan">
               <use href="#i-spark" />
             </svg>
             SatScene AI <span class="dim" style="font-weight:400">· on-device</span>
-            SatScene agent <span class="dim" style="font-weight:400">· on-device</span>
           </b>
           <button class="icon-btn" style="margin-left:auto;width:28px;height:28px" type="button"
             aria-label="Close quick chat" @click="fabOpen = false">
@@ -2497,8 +2359,6 @@
             <div v-if="m.text && m.role === 'assistant'" class="md" v-html="renderMarkdown(m.text)"></div>
             <div v-else-if="m.text" class="whitespace-pre-wrap">{{ m.text }}</div>
             <span v-if="m.streaming" class="stream-caret"></span>
-            <div v-if="m.text" class="whitespace-pre-wrap">{{ m.text }}<span v-if="m.streaming"
-                class="stream-caret"></span></div>
             <div v-if="m.pending && !m.text" class="thinking-state" role="status">
               <span class="thinking-dots" aria-hidden="true"><i></i><i></i><i></i></span>
             </div>
@@ -2543,7 +2403,6 @@
         </div>
       </div>
       <button v-if="view !== 'chat'" class="fab-button" type="button" aria-label="Toggle quick agent chat" :aria-expanded="fabOpen"
-      <button class="fab-button" type="button" aria-label="Toggle quick agent chat" :aria-expanded="fabOpen"
         @click="fabOpen = !fabOpen">
         <svg class="icon icon--lg">
           <use href="#i-spark" />
@@ -2558,7 +2417,6 @@
   <script src="/static/vendor/leaflet/leaflet.js"></script>
   <script src="/static/geo-workspace.js?v=1.4.6"></script>
   <script src="/static/app.js?v=1.4.6"></script>
-  <script src="/static/app.js?v=1.2.2"></script>
 </body>
 
 </html>

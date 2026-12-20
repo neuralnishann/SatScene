@@ -1685,7 +1685,9 @@ class ChatSession:
         if images:
             trace.append({"tool": "visual_inspection", "prefetched": True})
             classifier = self.toolkit.image_classifier_fn
-            if classifier and self._requests_image_classification(user_text):
+            if classifier:
+                # the scene classifier and the vision model see the same image,
+                # so the answer can cross-check one against the other
                 yield {"type": "status",
                        "message": "Running the selected scene classifier…"}
                 try:

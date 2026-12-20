@@ -7,9 +7,6 @@ const CLASS_COLORS = [
   "#9cc43a", "#8c96a8", "#eec558", "#e5534b", "#dd9a52", "#2f9a5e",
   "#6fc46b", "#6b7686", "#3b82f6", "#8f7058", "#b77cf2", "#14b3a3",
   "#c26a2c", "#38b6f0",
-  "#78926a", "#818995", "#c9ad71", "#b86d67", "#c7a16b", "#5e8068",
-  "#92a979", "#66717e", "#6986a7", "#9b8265", "#938caf", "#80769e",
-  "#946f61", "#6f91b3",
 ];
 const CLASS_NAMES = [
   "Agriculture", "Airport", "Beach", "City", "Desert", "Forest",
@@ -17,7 +14,6 @@ const CLASS_NAMES = [
   "Railway", "River",
 ];
 const CHART_COLORS = ["#4d8ef7", "#3fbf86", "#e5a640", "#a48bfa", "#f06a6a"];
-const CHART_COLORS = ["#6f91b3", "#76a98d", "#c7a16b", "#938caf", "#b86d67"];
 
 async function requestJson(path, options = {}) {
   const response = await fetch(path, options);
@@ -226,12 +222,6 @@ createApp({
       ],
       agents: [],
       chatAgent: "auto",
-        { id: "dashboard", icon: "dashboard", label: "Mission control", short: "Overview" },
-        { id: "lab", icon: "lab", label: "Model lab", short: "Lab" },
-        { id: "analyze", icon: "analyze", label: "Analysis", short: "Analysis" },
-        { id: "detect", icon: "detect", label: "Detection", short: "Detect" },
-        { id: "chat", icon: "chat", label: "Agent chat", short: "Chat" },
-        { id: "review", icon: "review", label: "Agent context", short: "Context" },
       appearance: document.documentElement.dataset.theme === "light" ? "light" : "dark",
       view: "dashboard",
       analysisSubView: "live",
@@ -249,8 +239,6 @@ createApp({
       liveFilter: "all",
       navigationOpen: true,
       railOpen: loadRailOpen(),
-        { id: "geospatial", icon: "globe", label: "AOI map" },
-        { id: "temporal", icon: "layers", label: "Date compare" },
       paletteOpen: false,
       paletteQuery: "",
       toasts: [],
@@ -644,8 +632,6 @@ createApp({
     },
     chatFootnote() {
       return this.chatStatus || "Runs on this Mac · verify important answers";
-      return this.chatStatus
-        || "Local inference · follow-up visual observations can be inconsistent; verify them independently";
     },
     aoiReviewHint() {
       if (this.aoiReviewStatus) return this.aoiReviewStatus;
@@ -809,8 +795,6 @@ createApp({
         nextTick(() => {
           if (this.liveItems.length) this.renderLiveCharts();
           if (this.evalSummary) this.renderEvalCharts();
-          if (this.itemSource === "eval" && this.evalSummary) this.renderEvalCharts();
-          else if (this.liveItems.length) this.renderLiveCharts();
         });
       }
     },
@@ -889,7 +873,6 @@ createApp({
     },
     colorFor(label, alpha = 1) {
       const color = CLASS_COLORS[Math.max(0, CLASS_NAMES.indexOf(label))] || "#4d8ef7";
-      const color = CLASS_COLORS[Math.max(0, CLASS_NAMES.indexOf(label))] || "#7d9fbd";
       if (alpha >= 1) return color;
       const hex = color.slice(1);
       const channels = [0, 2, 4].map(index => parseInt(hex.slice(index, index + 2), 16));
@@ -1049,7 +1032,6 @@ createApp({
     confusionCellStyle(value) {
       const intensity = Math.max(0, Math.min(1, Number(value) || 0));
       return { backgroundColor: `rgba(77,142,247,${0.05 + intensity * 0.75})` };
-      return { backgroundColor: `rgba(125,159,189,${0.06 + intensity * 0.72})` };
     },
     tileColor(tile) {
       if (this.aoiMapMode === "class") {
@@ -1279,8 +1261,6 @@ createApp({
             datasets: [
               line("Train loss", history.map(item => item.train_loss), "#4d8ef7", true),
               line("Validation loss", history.map(item => item.val_loss), "#e5a640", false),
-              line("Train loss", history.map(item => item.train_loss), "#7d9fbd", true),
-              line("Validation loss", history.map(item => item.val_loss), "#c9a56d", false),
             ],
           },
           options: {
@@ -1303,8 +1283,6 @@ createApp({
             datasets: [
               line("Validation accuracy", history.map(item => Number(item.val_acc) / 100), "#3fbf86", true),
               line("Validation macro-F1", history.map(item => item.val_macro_f1), "#a48bfa", false),
-              line("Validation accuracy", history.map(item => Number(item.val_acc) / 100), "#78ad92", true),
-              line("Validation macro-F1", history.map(item => item.val_macro_f1), "#988fb5", false),
             ],
           },
           options: lineOptions,
@@ -1389,8 +1367,6 @@ createApp({
               {
                 label: "accuracy", data: runs.map(run => run.accuracy),
                 backgroundColor: "rgba(63,191,134,.72)", borderColor: "#3fbf86", borderWidth: 0, borderRadius: 4,
-                backgroundColor: "rgba(125,159,189,.55)", borderColor: "#7d9fbd", borderWidth: 1, borderRadius: 2,
-                backgroundColor: "rgba(120,173,146,.5)", borderColor: "#78ad92", borderWidth: 1, borderRadius: 2,
               },
             ],
           },
@@ -1630,8 +1606,6 @@ createApp({
                 ? `${(event.summary.accuracy * 100).toFixed(1)}%` : "—";
               this.evalCsvUrl = event.csv_url;
               completed = true;
-              await nextTick();
-              this.renderEvalCharts();
             }
           };
           for (const raw of events) await consumeEvent(raw);
@@ -2135,7 +2109,6 @@ createApp({
       };
       const answer = reactive({
         role: "assistant", text: "", trace: [], agent: null,
-        role: "assistant", text: "", trace: [],
         pending: true,
         streaming: false,
         elapsed: null,
