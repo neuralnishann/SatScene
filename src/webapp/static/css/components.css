@@ -24,7 +24,12 @@
     padding: 14px 12px 12px;
     overflow: hidden;
     border-right: 1px solid var(--line);
+<<<<<<< HEAD
     background: var(--rail-bg);
+=======
+    background: var(--surface-2);
+    backdrop-filter: blur(8px);
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
     transition: width 0.22s var(--ease), flex-basis 0.22s var(--ease);
 }
 
@@ -43,10 +48,18 @@
     width: 32px;
     height: 32px;
     flex-shrink: 0;
+<<<<<<< HEAD
     border-radius: 8px;
     color: #fff;
     background: linear-gradient(135deg, var(--accent) 0%, var(--accent-strong) 100%);
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+=======
+    border: 1px solid rgba(125, 159, 189, 0.4);
+    border-radius: var(--radius);
+    color: var(--cyan);
+    background: var(--surface-3);
+    box-shadow: none;
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
 }
 
 .brand-text {
@@ -119,19 +132,34 @@
 
 .rail-item.is-active {
     color: var(--text);
+<<<<<<< HEAD
     font-weight: 600;
     background: var(--accent-soft);
+=======
+    border-color: rgba(125, 159, 189, 0.28);
+    background: rgba(125, 159, 189, 0.10);
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
 }
 
 .rail-item.is-active::before {
     content: "";
     position: absolute;
+<<<<<<< HEAD
     left: -12px;
     top: 8px;
     bottom: 8px;
     width: 3px;
     border-radius: 0 3px 3px 0;
     background: var(--accent);
+=======
+    left: -1px;
+    top: 6px;
+    bottom: 6px;
+    width: 2px;
+    border-radius: 2px;
+    background: var(--cyan);
+    box-shadow: none;
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
 }
 
 .rail-item .icon {
@@ -168,6 +196,7 @@
     font-weight: 600;
     letter-spacing: 0.05em;
     text-transform: uppercase;
+<<<<<<< HEAD
     color: var(--text-faint);
     white-space: nowrap;
 }
@@ -181,6 +210,10 @@
     height: 1px;
     margin: 8px 0;
     border-top: 1px solid var(--line);
+=======
+    color: var(--cyan);
+    background: rgba(125, 159, 189, 0.16);
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
 }
 
 .rail-spacer {
@@ -539,8 +572,13 @@
     height: var(--topbar-h);
     padding: 0 24px;
     border-bottom: 1px solid var(--line);
+<<<<<<< HEAD
     background: var(--topbar-bg);
     backdrop-filter: saturate(1.4) blur(12px);
+=======
+    background: var(--surface-2);
+    backdrop-filter: blur(12px);
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
 }
 
 .topbar-crumb {
@@ -609,9 +647,14 @@
 }
 
 .agent-pill.is-ready {
+<<<<<<< HEAD
     color: var(--violet);
     border-color: rgba(var(--violet-rgb), 0.35);
     background: var(--violet-soft);
+=======
+    color: var(--mint);
+    border-color: rgba(120, 173, 146, 0.32);
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
 }
 
 .palette-trigger {
@@ -711,8 +754,12 @@
     padding: 18px 20px 20px;
     border: 1px solid var(--line);
     border-radius: var(--radius-lg);
+<<<<<<< HEAD
     background: var(--surface);
     box-shadow: var(--shadow-sm);
+=======
+    background: linear-gradient(180deg, var(--surface-2), var(--surface));
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
     min-width: 0;
 }
 
@@ -807,16 +854,30 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
+<<<<<<< HEAD
     gap: 7px;
     height: 36px;
+=======
+    gap: 8px;
+    height: 38px;
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
     padding: 0 14px;
     border: 1px solid var(--line-strong);
     border-radius: var(--radius);
+<<<<<<< HEAD
     background: var(--surface);
     color: var(--text);
     font-family: var(--sans);
     font-size: 13px;
     font-weight: 550;
+=======
+    background: var(--surface-2);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
     white-space: nowrap;
     box-shadow: var(--shadow-sm);
     transition: border-color 0.15s, background 0.15s, color 0.15s, box-shadow 0.15s;
@@ -834,6 +895,7 @@
 }
 
 .btn-primary {
+<<<<<<< HEAD
     border-color: var(--accent);
     color: var(--on-accent);
     background: var(--accent);
@@ -850,12 +912,35 @@
     border-color: rgba(var(--danger-rgb), 0.45);
     color: var(--red);
     background: var(--red-soft);
+=======
+    border-color: #607f9e;
+    color: #f3f6f9;
+    background: #4f6b87;
+    box-shadow: none;
+}
+
+.btn-primary:hover {
+    border-color: #7894af;
+    color: #fff;
+    background: #5a7896;
+    box-shadow: none;
+}
+
+.btn-danger {
+    border-color: rgba(200, 121, 128, 0.42);
+    color: #dba6aa;
+    background: rgba(200, 121, 128, 0.11);
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
 }
 
 .btn-danger:hover {
     border-color: var(--red);
     color: #fff;
+<<<<<<< HEAD
     background: var(--red);
+=======
+    box-shadow: none;
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
 }
 
 .btn-ghost {
@@ -931,7 +1016,11 @@ textarea {
     padding: 7px 10px;
     border: 1px solid var(--line-strong);
     border-radius: var(--radius);
+<<<<<<< HEAD
     background-color: var(--input-bg);
+=======
+    background-color: var(--bg-deep);
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
     color: var(--text);
     font-size: 13px;
     transition: border-color 0.15s, box-shadow 0.15s;
@@ -947,8 +1036,13 @@ textarea:hover {
 select:focus,
 textarea:focus {
     outline: none;
+<<<<<<< HEAD
     border-color: var(--accent);
     box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.18);
+=======
+    border-color: var(--cyan);
+    box-shadow: none;
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
 }
 
 select {
@@ -992,7 +1086,11 @@ input[type="file"] {
     padding: 0 10px;
     border: 1px solid var(--line);
     border-radius: 999px;
+<<<<<<< HEAD
     background: var(--surface);
+=======
+    background: var(--surface-2);
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
     color: var(--text-dim);
     font-family: var(--sans);
     font-size: 12px;
@@ -1017,9 +1115,15 @@ input[type="file"] {
 }
 
 .chip--on {
+<<<<<<< HEAD
     border-color: rgba(var(--accent-rgb), 0.45);
     color: var(--accent-text);
     background: var(--accent-soft);
+=======
+    border-color: rgba(125, 159, 189, 0.45);
+    color: var(--cyan);
+    background: var(--cyan-soft);
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
 }
 
 .tag {
@@ -1049,8 +1153,13 @@ input[type="file"] {
     gap: 2px;
     padding: 3px;
     border: 1px solid var(--line);
+<<<<<<< HEAD
     border-radius: 8px;
     background: var(--surface-3);
+=======
+    border-radius: var(--radius);
+    background: rgba(30, 42, 56, 0.78);
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
 }
 
 .segmented button {
@@ -1076,8 +1185,13 @@ input[type="file"] {
 
 .segmented button.is-active {
     color: var(--text);
+<<<<<<< HEAD
     background: var(--surface);
     box-shadow: var(--shadow-sm), 0 0 0 1px var(--line);
+=======
+    background: rgba(125, 159, 189, 0.14);
+    box-shadow: inset 0 -2px 0 rgba(125, 159, 189, 0.72);
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
 }
 
 .tab-bar {
@@ -1126,9 +1240,14 @@ input[type="file"] {
     position: relative;
     padding: 16px 18px;
     border: 1px solid var(--line);
+<<<<<<< HEAD
     border-radius: var(--radius-lg);
     background: var(--surface);
     box-shadow: var(--shadow-sm);
+=======
+    border-radius: var(--radius);
+    background: var(--surface);
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
     overflow: hidden;
     min-width: 0;
 }
@@ -1137,11 +1256,20 @@ input[type="file"] {
     content: "";
     position: absolute;
     left: 0;
+<<<<<<< HEAD
     top: 14px;
     bottom: 14px;
     width: 3px;
     border-radius: 0 3px 3px 0;
     background: var(--stat-accent, var(--accent));
+=======
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: var(--stat-accent, var(--cyan));
+    opacity: 0.85;
+    box-shadow: none;
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
 }
 
 .stat-label {
@@ -1176,8 +1304,13 @@ input[type="file"] {
 .kpi {
     padding: 11px 13px;
     border: 1px solid var(--line);
+<<<<<<< HEAD
     border-radius: 8px;
     background: var(--surface-3);
+=======
+    border-radius: var(--radius);
+    background: rgba(24, 34, 46, 0.72);
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
     min-width: 0;
 }
 
@@ -1245,9 +1378,14 @@ input[type="file"] {
     font-weight: 600;
     letter-spacing: 0.04em;
     text-transform: uppercase;
+<<<<<<< HEAD
     color: var(--text-dim);
     background: var(--surface-3);
     border-bottom: 1px solid var(--line);
+=======
+    color: var(--text-faint);
+    background: rgba(30, 42, 56, 0.78);
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
     white-space: nowrap;
 }
 
@@ -1260,7 +1398,11 @@ input[type="file"] {
 }
 
 .data-table tbody tr:hover td {
+<<<<<<< HEAD
     background: var(--hover-soft);
+=======
+    background: rgba(125, 159, 189, 0.04);
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
 }
 
 .data-table .cell-mono {
@@ -1299,7 +1441,11 @@ input[type="file"] {
 
 .notice--info {
     border-left-color: var(--cyan);
+<<<<<<< HEAD
     background: rgba(var(--accent-rgb), 0.08);
+=======
+    background: rgba(125, 159, 189, 0.08);
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
     color: var(--text-dim);
 }
 
@@ -1346,7 +1492,11 @@ input[type="file"] {
     gap: 8px;
     min-height: 210px;
     padding: 24px;
+<<<<<<< HEAD
     border: 1.5px dashed rgba(var(--accent-rgb), 0.34);
+=======
+    border: 1.5px dashed rgba(125, 159, 189, 0.34);
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
     border-radius: var(--radius);
     background: var(--surface);
     color: var(--text);
@@ -1356,12 +1506,20 @@ input[type="file"] {
 }
 
 .dropzone:hover {
+<<<<<<< HEAD
     border-color: rgba(var(--accent-rgb), 0.6);
+=======
+    border-color: rgba(125, 159, 189, 0.6);
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
 }
 
 .dropzone.is-dragging {
     border-color: var(--cyan);
+<<<<<<< HEAD
     background: rgba(var(--accent-rgb), 0.12);
+=======
+    background: rgba(125, 159, 189, 0.12);
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
     box-shadow: none;
 }
 
@@ -1370,10 +1528,17 @@ input[type="file"] {
     place-items: center;
     width: 46px;
     height: 46px;
+<<<<<<< HEAD
     border: 1px solid rgba(var(--accent-rgb), 0.28);
     border-radius: var(--radius);
     color: var(--cyan);
     background: rgba(var(--accent-rgb), 0.08);
+=======
+    border: 1px solid rgba(125, 159, 189, 0.28);
+    border-radius: var(--radius);
+    color: var(--cyan);
+    background: rgba(125, 159, 189, 0.08);
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
 }
 
 .dropzone h3 {
@@ -1395,7 +1560,11 @@ input[type="file"] {
     height: 2px;
     margin-top: 10px;
     border-radius: 2px;
+<<<<<<< HEAD
     background: rgba(var(--accent-rgb), 0.14);
+=======
+    background: rgba(125, 159, 189, 0.14);
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
     overflow: hidden;
 }
 
@@ -1411,7 +1580,11 @@ input[type="file"] {
 .spinner {
     width: 14px;
     height: 14px;
+<<<<<<< HEAD
     border: 1.5px solid rgba(var(--accent-rgb), 0.28);
+=======
+    border: 1.5px solid rgba(125, 159, 189, 0.28);
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
     border-top-color: var(--cyan);
     border-radius: 50%;
     animation: spin 0.8s linear infinite;
@@ -1454,20 +1627,32 @@ input[type="file"] {
 }
 
 .eval-bar-name { color: var(--text-soft); overflow: hidden; text-overflow: ellipsis; }
+<<<<<<< HEAD
 .eval-bar-track { position: relative; height: 12px; border-radius: 3px; background: rgba(var(--slate-rgb),.10); overflow: hidden; }
+=======
+.eval-bar-track { position: relative; height: 12px; border-radius: 3px; background: rgba(174,190,207,.10); overflow: hidden; }
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
 .eval-bar-count { position: absolute; inset: 0 auto 0 0; border-right: 1px solid; }
 .eval-bar-accuracy { position: absolute; inset: 3px auto 3px 0; min-width: 2px; border-radius: 2px; }
 .eval-bar-value { color: var(--text-faint); font-family: var(--mono); white-space: nowrap; text-align: right; }
 .eval-bar-key { display: flex; flex-wrap: wrap; gap: 12px; margin: 8px 0 2px; color: var(--text-faint); font: 10px var(--mono); }
 .eval-bar-key span { display: inline-flex; align-items: center; gap: 5px; }
 .eval-bar-key i { display: inline-block; width: 14px; height: 7px; border-radius: 2px; }
+<<<<<<< HEAD
 .eval-key-count { background: rgba(var(--accent-rgb),.25); border: 1px solid rgba(var(--accent-rgb),.8); }
+=======
+.eval-key-count { background: rgba(125,159,189,.25); border: 1px solid rgba(125,159,189,.8); }
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
 .eval-key-accuracy { background: var(--cyan); }
 
 .eval-pie-layout { display: grid; grid-template-columns: minmax(125px, 0.8fr) minmax(130px, 1.2fr); align-items: center; gap: 16px; min-height: 270px; }
 .eval-pie { display: block; width: min(100%, 220px); aspect-ratio: 1; height: auto; margin: auto; overflow: visible; transform: rotate(-90deg); }
 .eval-pie-base, .eval-pie-slice { fill: none; stroke-width: 8; }
+<<<<<<< HEAD
 .eval-pie-base { stroke: rgba(var(--slate-rgb),.12); }
+=======
+.eval-pie-base { stroke: rgba(174,190,207,.12); }
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
 .eval-pie-slice { stroke-linecap: butt; transition: stroke-dasharray .25s ease; }
 .eval-pie-total, .eval-pie-caption { fill: var(--text); }
 .eval-pie-total { font-size: 5px; font-weight: 700; }
@@ -1522,10 +1707,17 @@ input[type="file"] {
     gap: 10px;
     padding: 11px 13px;
     border: 1px solid var(--line);
+<<<<<<< HEAD
     border-left: 3px solid var(--accent);
     border-radius: 8px;
     background: var(--surface);
     box-shadow: var(--shadow-md);
+=======
+    border-left: 2px solid var(--cyan);
+    border-radius: var(--radius);
+    background: var(--surface-2);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28);
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
     animation: toast-in 0.22s var(--ease);
     font-size: 13px;
     line-height: 1.5;
@@ -1583,9 +1775,15 @@ input[type="file"] {
     display: flex;
     flex-direction: column;
     border: 1px solid var(--line-strong);
+<<<<<<< HEAD
     border-radius: 12px;
     background: var(--surface);
     box-shadow: var(--shadow-lg);
+=======
+    border-radius: var(--radius-lg);
+    background: var(--surface-2);
+    box-shadow: 0 16px 42px rgba(0, 0, 0, 0.36);
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
     overflow: hidden;
     animation: palette-in 0.18s var(--ease);
 }
@@ -1643,8 +1841,13 @@ input[type="file"] {
 
 .palette-item:hover,
 .palette-item.is-active {
+<<<<<<< HEAD
     border-color: rgba(var(--accent-rgb), 0.3);
     background: rgba(var(--accent-rgb), 0.1);
+=======
+    border-color: rgba(125, 159, 189, 0.3);
+    background: rgba(125, 159, 189, 0.1);
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
 }
 
 .palette-item .icon {
@@ -1697,8 +1900,13 @@ input[type="file"] {
 
 .bubble.user {
     align-self: flex-end;
+<<<<<<< HEAD
     border-color: rgba(var(--accent-rgb), 0.3);
     background: linear-gradient(180deg, rgba(var(--accent-rgb), 0.14), rgba(var(--accent-rgb), 0.05));
+=======
+    border-color: rgba(125, 159, 189, 0.3);
+    background: linear-gradient(180deg, rgba(125, 159, 189, 0.14), rgba(125, 159, 189, 0.05));
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
 }
 
 .bubble.assistant {
@@ -1804,9 +2012,15 @@ input[type="file"] {
     align-items: center;
     gap: 10px;
     padding: 8px 10px;
+<<<<<<< HEAD
     border: 1px solid rgba(var(--accent-rgb), 0.3);
     border-radius: var(--radius);
     background: rgba(var(--accent-rgb), 0.06);
+=======
+    border: 1px solid rgba(125, 159, 189, 0.3);
+    border-radius: var(--radius);
+    background: rgba(125, 159, 189, 0.06);
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
 }
 
 .chat-attachment-preview img {
@@ -1864,6 +2078,7 @@ input[type="file"] {
     z-index: 80;
     display: grid;
     place-items: center;
+<<<<<<< HEAD
     width: 50px;
     height: 50px;
     border: 0;
@@ -1877,6 +2092,21 @@ input[type="file"] {
 .fab-button:hover {
     transform: translateY(-1px);
     box-shadow: var(--shadow-lg);
+=======
+    width: 52px;
+    height: 52px;
+    border: 1px solid var(--line-strong);
+    border-radius: 50%;
+    color: var(--cyan);
+    background: var(--surface-3);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+    transition: transform 0.16s var(--ease), background 0.16s;
+}
+
+.fab-button:hover {
+    transform: scale(1.03);
+    background: var(--surface-3);
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
 }
 
 .fab-panel {
@@ -1891,9 +2121,15 @@ input[type="file"] {
     max-height: min(620px, calc(100vh - 120px));
     padding: 14px;
     border: 1px solid var(--line-strong);
+<<<<<<< HEAD
     border-radius: 12px;
     background: var(--surface);
     box-shadow: var(--shadow-lg);
+=======
+    border-radius: var(--radius-lg);
+    background: var(--surface-2);
+    box-shadow: 0 16px 38px rgba(0, 0, 0, 0.34);
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
     animation: palette-in 0.2s var(--ease);
 }
 

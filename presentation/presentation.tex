@@ -1,4 +1,8 @@
+<<<<<<< HEAD
 % SatScene: HW1 -> HW2 project presentation (black and white)
+=======
+% SatScene project progress presentation
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
 % Build from this directory with: latexmk -pdf -interaction=nonstopmode presentation.tex
 
 \documentclass[aspectratio=169,10pt,t]{beamer}
@@ -9,6 +13,10 @@
 \usepackage{booktabs}
 \usepackage{tabularx}
 \usepackage{array}
+<<<<<<< HEAD
+=======
+\usepackage{ragged2e}
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
 \usepackage{graphicx}
 \usepackage{tikz}
 \usepackage{amsmath}
@@ -21,6 +29,7 @@
 \definecolor{rule}{gray}{0.78}
 \definecolor{paper}{gray}{0.955}
 
+<<<<<<< HEAD
 \usetheme{default}
 \setbeamercolor{normal text}{fg=ink,bg=white}
 \setbeamercolor{structure}{fg=ink}
@@ -47,10 +56,45 @@
     {\color{ink}\rule{\dimexpr\paperwidth-0.9cm\relax}{0.5pt}}%
   \end{beamercolorbox}%
   \vspace{0.35cm}%
+=======
+% Restrained academic palette: navy for hierarchy, teal for emphasis.
+\definecolor{navy}{HTML}{18334E}
+\definecolor{teal}{HTML}{397D78}
+\definecolor{ink}{HTML}{273746}
+\definecolor{muted}{HTML}{637482}
+\definecolor{mist}{HTML}{F1F5F6}
+\definecolor{line}{HTML}{D5DEE3}
+\definecolor{softgreen}{HTML}{E8F1EE}
+
+\usetheme{default}
+\setbeamercolor{normal text}{fg=ink,bg=white}
+\setbeamercolor{structure}{fg=teal}
+\setbeamercolor{frametitle}{fg=navy,bg=white}
+\setbeamercolor{title}{fg=navy}
+\setbeamercolor{subtitle}{fg=muted}
+\setbeamercolor{block title}{fg=navy,bg=mist}
+\setbeamercolor{block body}{fg=ink,bg=mist}
+\setbeamercolor{itemize item}{fg=teal}
+\setbeamercolor{itemize subitem}{fg=teal}
+\setbeamerfont{frametitle}{size=\large,series=\bfseries}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{itemize item}{\raise0.15ex\hbox{\tikz\fill[teal] (0,0) circle (0.32ex);}}
+\setbeamertemplate{itemize subitem}{\raise0.15ex\hbox{\tikz\fill[teal] (0,0) circle (0.22ex);}}
+\setbeamertemplate{frametitle}{%
+  \nointerlineskip
+  \vspace*{0.12cm}%
+  \begin{beamercolorbox}[wd=\paperwidth,ht=0.55cm,dp=0.12cm,leftskip=0.8cm]{frametitle}%
+    \color{teal}\rule{0.08cm}{0.42cm}\hspace{0.18cm}%
+    \usebeamerfont{frametitle}\insertframetitle
+  \end{beamercolorbox}%
+  \vspace{0.08cm}%
+  \hbox to \paperwidth{\hspace{0.8cm}\color{line}\rule{\dimexpr\paperwidth-1.6cm\relax}{0.6pt}\hspace{0.8cm}}%
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
 }
 \setbeamersize{text margin left=0.45cm,text margin right=0.45cm}
 \setbeamertemplate{footline}{%
   \leavevmode\hbox to \paperwidth{%
+<<<<<<< HEAD
     \hspace{0.45cm}{\tiny\color{muted}SatScene Studio \,\textbar\, HW1 $\rightarrow$ HW2}\hfill
     {\tiny\color{muted}\insertframenumber\,/\,\inserttotalframenumber}\hspace{0.45cm}}%
   \vspace{0.22cm}%
@@ -95,9 +139,109 @@
           {\textbf{HW2}\enspace Geospatial Studio + local agents\\[-0.1em]Qwen2.5-VL on Apple silicon};
         \draw[-{Latex[length=2.2mm]},line width=0.9pt] (h1.south) -- (h2.north);
       \end{tikzpicture}
+=======
+    \hspace{0.8cm}%
+    \begin{beamercolorbox}[wd=.72\paperwidth,ht=2.6ex,dp=0.8ex]{author in head/foot}%
+      \scriptsize\color{muted} SATSCENE  /  GEOSPATIAL DATA SCIENCE
+    \end{beamercolorbox}%
+    \begin{beamercolorbox}[wd=.18\paperwidth,ht=2.6ex,dp=0.8ex,rightskip=0pt plus1fil]{date in head/foot}%
+      \scriptsize\color{muted}\insertframenumber\,/\,\inserttotalframenumber
+    \end{beamercolorbox}%
+    \hspace{0.8cm}%
+  }%
+}
+
+\newcommand{\smallnote}[1]{\par\vspace{0.12em}{\footnotesize\color{muted}#1}\par}
+\newcommand{\source}[1]{\par\vspace{0.12em}{\fontsize{7.5}{8.5}\selectfont\color{muted}\raggedleft Source: \texttt{\detokenize{#1}}\par}}
+\newcommand{\tightlist}{\setlength{\itemsep}{0.28em}\setlength{\parskip}{0pt}\setlength{\topsep}{0.25em}}
+\newcommand{\sectionlabel}[1]{{\small\bfseries\color{teal}#1}\par\vspace{0.12em}}
+
+\title{SatScene}
+\subtitle{Geospatial workflows for satellite imagery classification}
+\author{S M Gazzali Arafat Nishan}
+\institute{Faculty of Computer Science, HSE University\\Geospatial Data Science}
+\date{December 2026}
+\subject{Project progress presentation}
+
+\begin{document}
+
+% 1. Cover
+\begin{frame}[plain]
+  \begin{columns}[T,onlytextwidth]
+    \column{0.55\textwidth}
+      \vspace{0.52cm}
+      {\small\bfseries\color{teal}PROJECT PRESENTATION}\par
+      \vspace{0.72cm}
+      {\fontsize{38}{42}\selectfont\bfseries\color{navy}SatScene}\par
+      \vspace{0.20cm}
+      {\Large\color{ink}Geospatial workflows for satellite imagery classification}\par
+      \vspace{0.45cm}
+      {\normalsize\color{muted}An interactive workspace for scene classification, area mapping, and model review.}\par
+      \vspace{0.28cm}
+      {\large\bfseries S M Gazzali Arafat Nishan}\par
+      {\normalsize Faculty of Computer Science, HSE University}\par
+      {\normalsize Geospatial Data Science}\par
+      \vspace{0.28cm}
+      {\small\color{muted}December 2026}
+    \column{0.40\textwidth}
+      \vspace{0.16cm}
+      \fcolorbox{line}{mist}{%
+        \includegraphics[width=\linewidth,height=5.45cm,keepaspectratio]{../iodata/sample_input/015_jpg.rf.0c375710767d68c292906477a5f53a5f.jpg}%
+      }\par
+      \vspace{0.15cm}
+      {\scriptsize\color{muted}Example RGB scene tile from the project dataset}
   \end{columns}
 \end{frame}
 
+% 2. Scope and purpose
+\begin{frame}{Project overview}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.52\textwidth}
+      \sectionlabel{PROJECT AIM}
+      \begin{block}{Connect scene predictions to geographic context}
+        SatScene extends image-level classification into workflows for an area of interest. Analysts can inspect tile predictions on a map, compare class shares across dates, and review uncertain results.
+      \end{block}
+      \vspace{0.25em}
+      \smallnote{The system combines scene classification with spatial metadata and human review.}
+    \column{0.43\textwidth}
+      \sectionlabel{CORE WORKFLOWS}
+      \begin{enumerate}\tightlist
+        \item Classify an uploaded image or a set of raster tiles.
+        \item Map class and confidence predictions across an AOI.
+        \item Compare two dates using predicted class shares.
+        \item Review flagged results and export outputs.
+      \end{enumerate}
+  \end{columns}
+\end{frame}
+
+% 3. Baseline
+\begin{frame}{Baseline: 14 scene classes per image}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.53\textwidth}
+      \sectionlabel{TASK AND DATA}
+      \begin{itemize}\tightlist
+        \item Classify an RGB image into one of 14 land-use or scene classes.
+        \item The dataset contains 1,000 images split into 700 training, 200 validation, and 100 test images.
+        \item Each image receives the most frequent class in its object annotations.
+        \item The model study compares ConvNeXtV2-Tiny, SwinV2-Tiny, and DINOv2 ViT-S/14.
+      \end{itemize}
+    \column{0.42\textwidth}
+      \sectionlabel{CLASSIFIER OUTPUTS}
+      \begin{itemize}\tightlist
+        \item Fine-tuned scene-classification checkpoints.
+        \item Ranked top-three class predictions and confidence scores.
+        \item A low-confidence flag for analyst review.
+        \item A local image-upload workflow.
+      \end{itemize}
+      \vspace{0.18cm}
+      \begin{beamercolorbox}[wd=\linewidth,sep=0.16cm,rounded=true]{block body}
+        \small\color{navy}The initial classifier provides the model layer used by the geospatial workflows.
+      \end{beamercolorbox}
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
+  \end{columns}
+\end{frame}
+
+<<<<<<< HEAD
 % ======================================================= 2. Roadmap
 \begin{frame}{From HW1 to HW2}
   \begin{columns}[T,onlytextwidth]
@@ -282,6 +426,109 @@
 
 % ======================================================= 8. Studio
 \begin{frame}{SatScene Studio: one workspace for the whole workflow}
+=======
+% 4. Architecture
+\begin{frame}{System architecture}
+  \centering
+  \begin{tikzpicture}[
+    node distance=0.62cm and 0.62cm,
+    data/.style={draw=line,fill=mist,rounded corners=2pt,align=center,text width=2.85cm,minimum height=0.88cm,font=\footnotesize,inner sep=4pt},
+    model/.style={draw=teal!55,fill=softgreen,rounded corners=2pt,align=center,text width=2.95cm,minimum height=0.88cm,font=\footnotesize,inner sep=4pt},
+    app/.style={draw=line,fill=white,rounded corners=2pt,align=center,text width=3.0cm,minimum height=0.95cm,font=\scriptsize,inner sep=4pt},
+    arr/.style={-{Latex[length=2mm]},line width=0.8pt,color=teal}
+  ]
+    \node[data] (input) {\textbf{Imagery and labels}\\RGB tiles\\GeoTIFF AOIs};
+    \node[model,right=of input] (models) {\textbf{Shared model services}\\Scene classification\\YOLO detection};
+    \node[data,right=of models] (outputs) {\textbf{Analysis outputs}\\Predictions and confidence\\Maps and exports};
+    \draw[arr] (input)--(models);
+    \draw[arr] (models)--(outputs);
+
+    \node[app,below=0.72cm of input] (studio) {\textbf{FastAPI Studio}\\Dashboard and Model Lab\\Analysis, Detection, Chat};
+    \node[app,right=of studio] (workbench) {\textbf{Streamlit Workbench}\\Project, Batch, Map\\Review and AI Analyst};
+    \node[app,right=of workbench] (cli) {\textbf{CLI and batch tools}\\Inference and exports};
+    \draw[arr] (models.south) -- ++(0,-0.22) -| (studio.north);
+    \draw[arr] (models.south) -- (workbench.north);
+    \draw[arr] (outputs.south) -- ++(0,-0.22) -| (cli.north);
+  \end{tikzpicture}
+  \smallnote{Studio and Workbench provide separate interfaces around shared prediction workflows. The optional local Qwen analyst uses the selected image and available session context.}
+\end{frame}
+
+% 5. Studio experience
+\begin{frame}{Studio brings model outputs into analyst workflows}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.51\textwidth}
+      \centering
+      \begin{tikzpicture}[x=1cm,y=1cm,every node/.style={font=\scriptsize}]
+        \fill[mist] (0,0) rectangle (6.0,4.35);
+        \draw[line,rounded corners=2pt] (0,0) rectangle (6.0,4.35);
+        \fill[navy] (0,3.83) rectangle (6.0,4.35);
+        \node[anchor=west,text=white,font=\small\bfseries] at (0.25,4.09) {SATSCENE STUDIO};
+        \fill[white] (0.18,0.2) rectangle (1.45,3.64);
+        \foreach \y/\label in {3.28/Dashboard,2.78/Model Lab,2.28/Analysis,1.78/Detection,1.28/Analyst,0.78/Review} {
+          \draw[line] (0.30,\y-0.16) rectangle (1.32,\y+0.16);
+          \node[text=ink] at (0.81,\y) {\label};
+        }
+        \node[anchor=west,text=navy,font=\small\bfseries] at (1.72,3.47) {Workspace overview};
+        \fill[white] (1.72,2.62) rectangle (3.60,3.22);
+        \fill[white] (3.80,2.62) rectangle (5.78,3.22);
+        \node[text=muted] at (2.66,2.98) {Sessions and KPIs};
+        \node[text=muted] at (4.79,2.98) {Model runs};
+        \fill[white] (1.72,0.50) rectangle (5.78,2.38);
+        \node[anchor=west,text=navy,font=\small\bfseries] at (1.94,2.11) {Live analysis};
+        \fill[softgreen] (1.94,0.78) rectangle (3.27,1.82);
+        \node[text=muted] at (2.60,1.30) {Image tile};
+        \fill[white] (3.48,0.78) rectangle (5.55,1.82);
+        \node[text=navy] at (4.51,1.43) {Class prediction};
+        \node[text=muted] at (4.51,1.12) {Confidence and review};
+      \end{tikzpicture}
+      \smallnote{Schematic of the Studio layout}
+    \column{0.45\textwidth}
+      \sectionlabel{FASTAPI STUDIO}
+      \begin{itemize}\tightlist
+        \item Dashboard and Model Lab show sessions, training history, and model metrics.
+        \item Analysis supports classification, evaluation, AOI mapping, and date comparison.
+        \item Detection overlays YOLO regions on the selected image.
+        \item Satellite Imagery Analyst supports image-aware chat. Agent Context shows its supplied data.
+      \end{itemize}
+      \vspace{0.14cm}
+      \textbf{Streamlit Workbench}\\[-0.03cm]
+      \small Project, Batch, Map, Review, and AI Analyst.
+  \end{columns}
+\end{frame}
+
+% 6. Geospatial workflow
+\begin{frame}{AOI workflow maps tile-level predictions}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.58\textwidth}
+      \begin{enumerate}\tightlist
+        \item \textbf{Select an area.} Search for a place, enter bounds, upload a GeoTIFF, or load a demo.
+        \item \textbf{Prepare imagery.} Fetch RGB tiles or read raster bands, then set tile size and stride.
+        \item \textbf{Classify and map.} Run the scene predictor and display predicted class and confidence by tile.
+        \item \textbf{Review and export.} Inspect flagged tiles, create an AOI summary, and download map or table outputs.
+      \end{enumerate}
+    \column{0.37\textwidth}
+      \sectionlabel{MONITORING PROGRAMS}
+      \begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}X}
+        \toprule
+        Coastal and hydro\vspace{0.1em}\\
+        \midrule
+        Urban and infrastructure\\[0.15em]
+        \midrule
+        Agriculture and vegetation\\[0.15em]
+        \midrule
+        Hazard screening\\[0.1em]
+        \bottomrule
+      \end{tabularx}
+  \end{columns}
+  \vspace{0.16cm}
+  \begin{beamercolorbox}[wd=\linewidth,sep=0.13cm,rounded=true]{block body}
+    \small Two-date comparison measures changes in predicted class shares. It supports screening and does not perform pixel-level change segmentation.
+  \end{beamercolorbox}
+\end{frame}
+
+% 7. Local analyst
+\begin{frame}{Qwen adds image-aware analysis on the local device}
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
   \begin{columns}[T,onlytextwidth]
     \column{0.64\textwidth}
       \shot[width=\linewidth,height=6.0cm,keepaspectratio]{figures/area.png}
@@ -322,6 +569,7 @@
         \bottomrule
       \end{tabular}}
     \column{0.47\textwidth}
+<<<<<<< HEAD
       \sect{What the area analyst reports}
       \begin{itemize}\tight
         \item Place name and address (reverse geocoding).
@@ -596,6 +844,114 @@
   \vspace{0.25cm}
   {\small\color{muted}Thank you \,\textbar\, Questions?}
   \vfill
+=======
+      \sectionlabel{EVIDENCE SENT TO THE MODEL}
+      \begin{itemize}\tightlist
+        \item The image selected by the analyst or a selected AOI tile.
+        \item Scene-class prediction, top-three scores, and review flag.
+        \item YOLO candidate labels, confidence, and pixel coordinates.
+        \item Optional session context with class mix, confidence, and run metadata.
+      \end{itemize}
+    \column{0.47\textwidth}
+      \sectionlabel{ANALYST QUESTIONS}
+      \begin{itemize}\tightlist
+        \item Describe visible land cover and structures.
+        \item Explain a scene prediction using image evidence.
+        \item Compare detector labels with visible features.
+        \item Ask follow-up questions about the same image.
+        \item Inspect tool traces and active context.
+      \end{itemize}
+  \end{columns}
+  \vspace{0.28cm}
+  \begin{beamercolorbox}[wd=\linewidth,sep=0.12cm,rounded=true]{block body}
+    \small Qwen2.5-VL-7B-Instruct runs through MLX on Apple Silicon. Visual descriptions and detector proposals require analyst review.
+  \end{beamercolorbox}
+\end{frame}
+
+% 8. Review and explainability
+\begin{frame}{Model results remain traceable and reviewable}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.48\textwidth}
+      \sectionlabel{PERSISTENCE AND REVIEW}
+      \begin{itemize}\tightlist
+        \item Studio DuckDB stores sessions, tile predictions, and analyst corrections.
+        \item Workbench projects use SQLite to store images, predictions, and correction history.
+        \item Corrections remain separate from model predictions.
+        \item Reviewed labels can be exported for a future training dataset.
+      \end{itemize}
+    \column{0.48\textwidth}
+      \sectionlabel{QUALITY INSPECTION}
+      \begin{itemize}\tightlist
+        \item Grad-CAM overlays for model-attention inspection.
+        \item Per-class precision, recall, F1, and confusion views.
+        \item Confidence calibration and risk-coverage analysis.
+        \item Dataset split and duplicate audits.
+        \item CSV, GeoJSON, and georeferenced raster exports.
+      \end{itemize}
+  \end{columns}
+  \smallnote{Grad-CAM is a diagnostic visualization. Corrections do not automatically retrain a model.}
+\end{frame}
+
+% 9. Results
+\begin{frame}{ConvNeXtV2-Tiny leads the saved test results}
+  \begin{beamercolorbox}[wd=\linewidth,sep=0.11cm,rounded=true]{block body}
+    \centering\large\color{navy}Best saved test accuracy: \textbf{88.0\%} for ConvNeXtV2-Tiny
+  \end{beamercolorbox}
+  \vspace{0.18cm}
+  \sectionlabel{SAVED RUN METRICS}
+  {\centering
+    \renewcommand{\arraystretch}{1.25}
+    \begin{tabular}{@{}lrrrr@{}}
+      \toprule
+      \textbf{Model} & \shortstack{\textbf{Validation}\\\textbf{accuracy}} & \shortstack{\textbf{Validation}\\\textbf{macro-F1}} & \shortstack{\textbf{Test}\\\textbf{accuracy}} & \shortstack{\textbf{Test}\\\textbf{macro-F1}}\\
+      \midrule
+      ConvNeXtV2-Tiny & \textbf{80.0\%} & \textbf{0.799} & \textbf{88.0\%} & \textbf{0.803}\\
+      SwinV2-Tiny & 78.5\% & 0.781 & 80.0\% & 0.694\\
+      DINOv2 ViT-S/14 & 78.0\% & 0.772 & 80.0\% & 0.737\\
+      \bottomrule
+    \end{tabular}\par
+  }
+  \vspace{0.18cm}
+  \sectionlabel{LIMITATIONS}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.48\textwidth}
+      \begin{itemize}\tightlist
+        \item One recorded seed per model; training recipes differ.
+        \item The 100-image test set has already been evaluated.
+      \end{itemize}
+    \column{0.48\textwidth}
+      \begin{itemize}\tightlist
+        \item Dominant-object labels are proxies for scene labels.
+        \item Earlier HW1 figures use a different run configuration.
+      \end{itemize}
+  \end{columns}
+  \smallnote{Source: saved evaluation records. Benchmark performance does not establish geographic generalization.}
+\end{frame}
+
+% 10. Summary and next steps
+\begin{frame}{Summary and next steps}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.48\textwidth}
+      \sectionlabel{CURRENT CAPABILITIES}
+      \begin{itemize}\tightlist
+        \item Scene classification with per-image confidence and review flags.
+        \item AOI tiling, map display, and two-date class-share comparison.
+        \item Interactive Studio and Workbench interfaces with a local image analyst.
+      \end{itemize}
+    \column{0.48\textwidth}
+      \sectionlabel{NEXT EVALUATION}
+      \begin{itemize}\tightlist
+        \item Validate complete workflows on curated AOIs and imagery sources.
+        \item Repeat model comparisons across multiple random seeds.
+        \item Measure inference latency on target devices.
+        \item Check Qwen answers against reviewed image examples.
+      \end{itemize}
+  \end{columns}
+  \vfill
+  \begin{beamercolorbox}[wd=\linewidth,sep=0.18cm,rounded=true]{block body}
+    \centering\large\bfseries\color{navy}SatScene connects scene classification with geospatial review.
+  \end{beamercolorbox}
+>>>>>>> 5ac4e3a (SatSceneUIUpdate)
 \end{frame}
 
 \end{document}
