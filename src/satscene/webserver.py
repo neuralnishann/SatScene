@@ -29,14 +29,16 @@ import threading
 import time
 import urllib.parse
 import uuid
+from datetime import date
 from pathlib import Path
 from typing import Any, Iterator, Literal
 
 import numpy as np
+import requests
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from satscene.agentic import (
@@ -62,6 +64,8 @@ from satscene.labels import collect_split
 
 ROOT = Path(__file__).resolve().parents[2]
 WORK_DIR = ROOT / "runs" / "studio"
+PROJECTS_DIR = ROOT / "runs" / "studio_projects"
+PROJECTS_DB_PATH = PROJECTS_DIR / "projects.sqlite3"
 STATIC_DIR = Path(__file__).resolve().parent.parent / "webapp" / "static"
 DB_PATH = ROOT / "runs" / "geo.duckdb"
 
@@ -88,6 +92,32 @@ class TileImageRequest(BaseModel):
 
 class PlaceSearchRequest(BaseModel):
     query: str
+
+
+class StudioProjectCreate(BaseModel):
+    name: str
+    description: str = ""
+
+
+class StudioProjectUpdate(BaseModel):
+    name: str
+    description: str = ""
+    map_state: dict[str, Any] = Field(default_factory=dict)
+
+
+class StudioProjectLayerUpdate(BaseModel):
+    visible: bool
+    opacity: float
+    position: int
+
+
+class SatelliteCatalogSearch(BaseModel):
+    bbox: list[float] = Field(min_length=4, max_length=4)
+    collection: Literal["sentinel-2-c1-l2a", "landsat-c2-l2"]
+    start_date: str
+    end_date: str
+    max_cloud: float = Field(default=30, ge=0, le=100)
+    limit: int = Field(default=15, ge=1, le=50)
 
 
 # One persistent thread owns every MLX operation (loads, chat, vision,
@@ -161,6 +191,37 @@ def _db() -> GeoDatabase:
                 # keep this process usable with an isolated in-memory store.
                 _cache[key] = GeoDatabase(":memory:")
     return _cache[key]
+
+
+def _project_store():
+    key = "studio_projects"
+    if key not in _cache:
+        from satscene.studio_projects import StudioProjectStore
+
+        _cache[key] = StudioProjectStore(PROJECTS_DB_PATH)
+    return _cache[key]
+
+
+def _public_project(project: dict[str, Any]) -> dict[str, Any]:
+    return {
+        key: value for key, value in project.items() if key != "layers"
+    } | {
+        "layers": [
+            {key: value for key, value in layer.items() if key != "files"}
+            for layer in project["layers"]
+        ],
+    }
+
+
+def _project_layer_paths(project_id: str, layer: dict[str, Any]) -> list[Path]:
+    project_dir = (PROJECTS_DIR / project_id).resolve()
+    paths = []
+    for relative in layer["files"]:
+        path = (PROJECTS_DIR / relative).resolve()
+        if project_dir not in path.parents or not path.is_file():
+            raise HTTPException(410, "A saved project layer file is missing.")
+        paths.append(path)
+    return paths
 
 
 def _save_upload(upload: UploadFile, suffix: str | None = None) -> Path:
@@ -1788,7 +1849,314 @@ def _resolve_run(reference: str) -> str:
         raise HTTPException(409, str(error)) from error
 
 
+# -------------------------------------------------------- imagery catalog
+_EARTH_SEARCH_SEARCH_URL = "https://earth-search.aws.element84.com/v1/search"
+_CATALOG_COLLECTION_LABELS = {
+    "sentinel-2-c1-l2a": "Sentinel-2 Collection 1 Level-2A",
+    "landsat-c2-l2": "Landsat Collection 2 Level-2",
+}
+
+
+def _catalog_asset_href(assets: Any, *keys: str) -> str | None:
+    if not isinstance(assets, dict):
+        return None
+    for key in keys:
+        asset = assets.get(key)
+        href = asset.get("href") if isinstance(asset, dict) else None
+        parsed = urllib.parse.urlsplit(href or "")
+        if parsed.scheme == "https" and parsed.hostname:
+            return href
+    return None
+
+
+@app.post("/api/catalog/search")
+def api_satellite_catalog_search(payload: SatelliteCatalogSearch) -> dict[str, Any]:
+    bbox = payload.bbox
+    if (not all(np.isfinite(value) for value in bbox)
+            or not -180 <= bbox[0] < bbox[2] <= 180
+            or not -90 <= bbox[1] < bbox[3] <= 90):
+        raise HTTPException(422, "Map extent must be [west, south, east, north] within the world bounds.")
+    try:
+        start = date.fromisoformat(payload.start_date)
+        end = date.fromisoformat(payload.end_date)
+    except ValueError as error:
+        raise HTTPException(422, "Start and end dates must use YYYY-MM-DD.") from error
+    if start.isoformat() != payload.start_date or end.isoformat() != payload.end_date:
+        raise HTTPException(422, "Start and end dates must use YYYY-MM-DD.")
+    if end < start:
+        raise HTTPException(422, "End date must be on or after the start date.")
+
+    request_body = {
+        "collections": [payload.collection],
+        "bbox": bbox,
+        "datetime": f"{start.isoformat()}T00:00:00Z/{end.isoformat()}T23:59:59Z",
+        "limit": payload.limit,
+        "query": {"eo:cloud_cover": {"lte": payload.max_cloud}},
+    }
+    try:
+        response = requests.post(
+            _EARTH_SEARCH_SEARCH_URL, json=request_body, timeout=(5, 25))
+        response.raise_for_status()
+        result = response.json()
+    except requests.Timeout as error:
+        raise HTTPException(504, "Earth Search did not respond in time.") from error
+    except requests.RequestException as error:
+        raise HTTPException(502, f"Earth Search request failed: {error}") from error
+    except ValueError as error:
+        raise HTTPException(502, "Earth Search returned invalid JSON.") from error
+
+    features = result.get("features") if isinstance(result, dict) else None
+    if not isinstance(features, list):
+        raise HTTPException(502, "Earth Search returned an invalid item list.")
+    items = []
+    for feature in features:
+        if not isinstance(feature, dict):
+            continue
+        properties = feature.get("properties") or {}
+        bbox = feature.get("bbox")
+        if (not isinstance(properties, dict) or not isinstance(bbox, list) or len(bbox) != 4
+                or not all(isinstance(value, (int, float)) and np.isfinite(value) for value in bbox)
+                or not -180 <= bbox[0] < bbox[2] <= 180
+                or not -90 <= bbox[1] < bbox[3] <= 90):
+            continue
+        cloud_cover = properties.get("eo:cloud_cover")
+        if (isinstance(cloud_cover, bool)
+                or not isinstance(cloud_cover, (int, float))
+                or not np.isfinite(cloud_cover)):
+            cloud_cover = None
+        if cloud_cover is not None and cloud_cover > payload.max_cloud:
+            continue
+        assets = feature.get("assets")
+        item_id = str(feature.get("id", ""))
+        if not item_id:
+            continue
+        instruments = properties.get("instruments", [])
+        if not isinstance(instruments, list):
+            instruments = [str(instruments)] if instruments else []
+        items.append({
+            "id": item_id,
+            "collection": payload.collection,
+            "collection_label": _CATALOG_COLLECTION_LABELS[payload.collection],
+            "datetime": properties.get("datetime") if isinstance(properties.get("datetime"), str) else None,
+            "platform": str(properties.get("platform") or "Unknown"),
+            "instruments": instruments,
+            "cloud_cover": cloud_cover,
+            "gsd": properties.get("gsd"),
+            "bbox": bbox,
+            "thumbnail_url": _catalog_asset_href(
+                assets, "thumbnail", "reduced_resolution_browse"),
+            "visual_url": _catalog_asset_href(assets, "visual"),
+        })
+    items.sort(key=lambda item: item["datetime"] or "", reverse=True)
+    context = result.get("context")
+    matched = result.get("numberMatched")
+    if matched is None and isinstance(context, dict):
+        matched = context.get("matched")
+    return {
+        "provider": "Earth Search by Element 84",
+        "collection": payload.collection,
+        "matched": matched,
+        "returned": len(items),
+        "items": items[:payload.limit],
+    }
+
+
 # ---------------------------------------------------------------- frontend
+# --------------------------------------------------------------- projects
+def _find_project_layer(project_id: str, layer_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    project = _project_store().get_project(project_id)
+    if project is None:
+        raise HTTPException(404, "Project not found.")
+    layer = next((item for item in project["layers"] if item["id"] == layer_id), None)
+    if layer is None:
+        raise HTTPException(404, "Project layer not found.")
+    return project, layer
+
+
+@app.get("/api/projects")
+def api_projects() -> dict[str, Any]:
+    return {"projects": _project_store().list_projects()}
+
+
+@app.post("/api/projects")
+def api_create_project(payload: StudioProjectCreate) -> dict[str, Any]:
+    name = payload.name.strip()
+    description = payload.description.strip()
+    if not name or len(name) > 100:
+        raise HTTPException(422, "Project name must be between 1 and 100 characters.")
+    if len(description) > 1000:
+        raise HTTPException(422, "Project description must be 1000 characters or fewer.")
+    return _public_project(_project_store().create_project(name, description))
+
+
+@app.get("/api/projects/{project_id}")
+def api_project(project_id: str) -> dict[str, Any]:
+    project = _project_store().get_project(project_id)
+    if project is None:
+        raise HTTPException(404, "Project not found.")
+    return _public_project(project)
+
+
+@app.put("/api/projects/{project_id}")
+def api_update_project(project_id: str, payload: StudioProjectUpdate) -> dict[str, Any]:
+    name = payload.name.strip()
+    description = payload.description.strip()
+    if not name or len(name) > 100:
+        raise HTTPException(422, "Project name must be between 1 and 100 characters.")
+    if len(description) > 1000:
+        raise HTTPException(422, "Project description must be 1000 characters or fewer.")
+    map_state = payload.map_state
+    center = map_state.get("center")
+    if center is not None and (
+            not isinstance(center, list) or len(center) != 2
+            or not all(isinstance(value, (int, float)) and np.isfinite(value)
+                       for value in center)
+            or not -90 <= center[0] <= 90 or not -180 <= center[1] <= 180):
+        raise HTTPException(422, "Map center must be a valid [latitude, longitude] pair.")
+    zoom = map_state.get("zoom")
+    if zoom is not None and (not isinstance(zoom, (int, float)) or not 1 <= zoom <= 19):
+        raise HTTPException(422, "Map zoom must be between 1 and 19.")
+    basemap = map_state.get("basemap", "imagery")
+    if basemap not in {"imagery", "streets"}:
+        raise HTTPException(422, "Basemap must be 'imagery' or 'streets'.")
+    project = _project_store().update_project(
+        project_id, name=name, description=description, map_state=map_state)
+    if project is None:
+        raise HTTPException(404, "Project not found.")
+    return _public_project(project)
+
+
+@app.delete("/api/projects/{project_id}")
+def api_delete_project(project_id: str) -> dict[str, Any]:
+    project = _project_store().delete_project(project_id)
+    if project is None:
+        raise HTTPException(404, "Project not found.")
+    asset_dir = (PROJECTS_DIR / project["id"]).resolve()
+    if PROJECTS_DIR.resolve() not in asset_dir.parents:
+        raise HTTPException(500, "Refusing to remove files outside the project store.")
+    if asset_dir.is_dir():
+        shutil.rmtree(asset_dir)
+    return {"deleted": project_id}
+
+
+@app.post("/api/projects/{project_id}/layers")
+def api_add_project_layer(
+    project_id: str, files: list[UploadFile] = File(...),
+) -> dict[str, Any]:
+    from satscene.geodata import GeoDataError, inspect_files
+
+    project = _project_store().get_project(project_id)
+    if project is None:
+        raise HTTPException(404, "Project not found.")
+    if not files:
+        raise HTTPException(400, "Choose at least one layer file.")
+    if len(files) > 12:
+        raise HTTPException(413, "A project layer upload can contain at most 12 files.")
+    layer_id = uuid.uuid4().hex
+    layer_dir = (PROJECTS_DIR / project["id"] / layer_id).resolve()
+    if PROJECTS_DIR.resolve() not in layer_dir.parents:
+        raise HTTPException(500, "Invalid project layer storage path.")
+    layer_dir.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for upload in files[:12]:
+        name = Path(upload.filename or "upload").name
+        if not name or name.startswith("._"):
+            continue
+        target = layer_dir / name
+        if target.exists():
+            target = layer_dir / f"{uuid.uuid4().hex}_{name}"
+        with target.open("wb") as handle:
+            shutil.copyfileobj(upload.file, handle)
+        paths.append(target)
+    if not paths:
+        shutil.rmtree(layer_dir)
+        raise HTTPException(400, "No usable layer files were uploaded.")
+    try:
+        state = inspect_files(paths)
+    except GeoDataError as error:
+        shutil.rmtree(layer_dir)
+        raise HTTPException(422, str(error)) from error
+    stored_files = [str(path.relative_to(PROJECTS_DIR.resolve())) for path in paths]
+    layer = _project_store().add_layer(
+        project_id, name=state["summary"]["name"], kind=state["kind"],
+        files=stored_files, summary=state["summary"], layer_id=layer_id)
+    if layer is None:
+        shutil.rmtree(layer_dir)
+        raise HTTPException(404, "Project not found.")
+    return {key: value for key, value in layer.items() if key != "files"}
+
+
+@app.put("/api/projects/{project_id}/layers/{layer_id}")
+def api_update_project_layer(
+    project_id: str, layer_id: str, payload: StudioProjectLayerUpdate,
+) -> dict[str, Any]:
+    if not 0 <= payload.opacity <= 1 or payload.position < 0:
+        raise HTTPException(422, "Layer opacity must be 0–1 and position non-negative.")
+    layer = _project_store().update_layer(
+        project_id, layer_id, visible=payload.visible,
+        opacity=payload.opacity, position=payload.position)
+    if layer is None:
+        raise HTTPException(404, "Project layer not found.")
+    return {key: value for key, value in layer.items() if key != "files"}
+
+
+@app.delete("/api/projects/{project_id}/layers/{layer_id}")
+def api_delete_project_layer(project_id: str, layer_id: str) -> dict[str, Any]:
+    _find_project_layer(project_id, layer_id)
+    layer = _project_store().remove_layer(project_id, layer_id)
+    if layer is None:
+        raise HTTPException(404, "Project layer not found.")
+    layer_dir = (PROJECTS_DIR / project_id / layer_id).resolve()
+    project_dir = (PROJECTS_DIR / project_id).resolve()
+    if project_dir not in layer_dir.parents:
+        raise HTTPException(500, "Refusing to remove files outside the project layer.")
+    if layer_dir.is_dir():
+        shutil.rmtree(layer_dir)
+    return {"deleted": layer_id}
+
+
+@app.get("/api/projects/{project_id}/layers/{layer_id}/data")
+def api_project_layer_data(project_id: str, layer_id: str) -> dict[str, Any]:
+    from satscene.geodata import (
+        GeoDataError, inspect_files, overlay_geojson, raster_quicklook,
+    )
+
+    _project, layer = _find_project_layer(project_id, layer_id)
+    paths = _project_layer_paths(project_id, layer)
+    try:
+        state = inspect_files(paths)
+    except GeoDataError as error:
+        raise HTTPException(422, str(error)) from error
+    response: dict[str, Any] = {
+        "kind": state["kind"], "summary": state["summary"],
+    }
+    if state["kind"] == "vector":
+        response["geojson"] = overlay_geojson(state["dataset"])
+    else:
+        preview = (PROJECTS_DIR / project_id / layer_id / "quicklook.png").resolve()
+        try:
+            quicklook = raster_quicklook(state["path"], preview)
+        except GeoDataError as error:
+            response["overlay_error"] = str(error)
+        else:
+            response["overlay"] = {
+                "url": f"/api/projects/{project_id}/layers/{layer_id}/preview",
+                "bounds": quicklook["bounds_wgs84"],
+            }
+    return response
+
+
+@app.get("/api/projects/{project_id}/layers/{layer_id}/preview")
+def api_project_layer_preview(project_id: str, layer_id: str) -> FileResponse:
+    _project, layer = _find_project_layer(project_id, layer_id)
+    if layer["kind"] != "raster":
+        raise HTTPException(422, "Only raster layers have image previews.")
+    preview = (PROJECTS_DIR / project_id / layer_id / "quicklook.png").resolve()
+    if (PROJECTS_DIR.resolve() not in preview.parents or not preview.is_file()):
+        raise HTTPException(404, "Raster preview is not available; reload the project layer.")
+    return FileResponse(preview, media_type="image/png")
+
+
 # ------------------------------------------------------ map areas & geodata
 AREA_MAX_KM2 = 2500.0
 _OBJECT_FETCH_MAX_TILES = 256
@@ -1931,7 +2299,7 @@ def api_area_analyze(
     west: float = Form(...), south: float = Form(...),
     east: float = Form(...), north: float = Form(...),
     run: str = Form("auto"), tile_size: int = Form(224), stride: int = Form(224),
-    release: str = Form("latest"), count_objects: bool = Form(True),
+    release: str = Form("latest"), count_objects: bool = Form(False),
     location: str | None = Form(None), analysis_profile: str = Form("general"),
 ) -> dict[str, Any]:
     """Classify, describe, geocode, count objects and flag a drawn map area."""
@@ -2139,7 +2507,7 @@ def api_area_compare(
     east: float = Form(...), north: float = Form(...),
     before_release: str = Form(...), after_release: str = Form("latest"),
     run: str = Form("auto"), tile_size: int = Form(224), stride: int = Form(224),
-    count_objects: bool = Form(True), minimum_pixel_change: float = Form(0.05),
+    count_objects: bool = Form(False), minimum_pixel_change: float = Form(0.05),
 ) -> dict[str, Any]:
     """Two dates of one drawn area: classes, pixel change, objects and flags."""
     from satscene import areaintel
@@ -2328,6 +2696,122 @@ def api_geodata_inspect(files: list[UploadFile] = File(...)) -> dict[str, Any]:
             response["overlay_error"] = str(error)
     _cache["active_geodata"] = state
     return response
+
+
+@app.get("/api/geodata/features")
+def api_geodata_features(search: str = "", geometry_type: str = "",
+                         offset: int = 0, limit: int = 50) -> dict[str, Any]:
+    """Return a searchable page of attributes from the active vector dataset."""
+    from satscene.geodata import vector_feature_page
+
+    state = _cache.get("active_geodata")
+    if not state or state.get("kind") != "vector":
+        raise HTTPException(409, "Load a vector layer first.")
+    if offset < 0 or not 1 <= limit <= 100:
+        raise HTTPException(422, "Offset must be non-negative and limit must be 1–100.")
+    if len(search) > 200:
+        raise HTTPException(422, "Search text must be 200 characters or fewer.")
+    return vector_feature_page(
+        state["dataset"], search, geometry_type, offset, limit)
+
+
+@app.get("/api/geodata/export")
+def api_geodata_export(search: str = "", geometry_type: str = "",
+                       format: Literal["geojson", "csv"] = "geojson") -> StreamingResponse:
+    """Download all active vector features matching the current filters."""
+    import io
+
+    from satscene.geodata import matching_vector_features
+
+    state = _cache.get("active_geodata")
+    if not state or state.get("kind") != "vector":
+        raise HTTPException(409, "Load a vector layer first.")
+    if len(search) > 200:
+        raise HTTPException(422, "Search text must be 200 characters or fewer.")
+
+    dataset = state["dataset"]
+
+    def public_properties(feature: dict[str, Any]) -> dict[str, Any]:
+        return {
+            key: value for key, value in (feature.get("properties") or {}).items()
+            if not key.startswith("_")
+        }
+
+    name = Path(state["summary"]["name"]).stem or "geodata"
+    if format == "geojson":
+        def geojson_rows() -> Iterator[str]:
+            yield '{"type":"FeatureCollection","features":['
+            first = True
+            for _index, feature in matching_vector_features(
+                    dataset, search, geometry_type):
+                if not first:
+                    yield ","
+                first = False
+                yield json.dumps({
+                    "type": "Feature",
+                    "geometry": feature.get("geometry"),
+                    "properties": public_properties(feature),
+                }, ensure_ascii=False, separators=(",", ":"))
+            yield "]}"
+
+        filename = f"{name}_filtered.geojson"
+        media_type = "application/geo+json"
+        content = geojson_rows()
+    else:
+        fields = list(dict.fromkeys(
+            key for feature in dataset["features"]
+            for key in (feature.get("properties") or {})
+            if not key.startswith("_")
+        ))
+
+        def csv_rows() -> Iterator[str]:
+            buffer = io.StringIO()
+            writer = csv.writer(buffer)
+            writer.writerow(["feature_index", "label", "geometry_type", "geometry"]
+                            + [f"attr:{field}" for field in fields])
+            yield buffer.getvalue()
+            for index, feature in matching_vector_features(
+                    dataset, search, geometry_type):
+                properties = public_properties(feature)
+                label = f"feature {index + 1}"
+                for key in ("name", "NAME", "Name", "title", "label", "id", "ID", "fid"):
+                    if properties.get(key) not in (None, ""):
+                        label = str(properties[key])
+                        break
+                buffer.seek(0)
+                buffer.truncate(0)
+                writer.writerow([
+                    index + 1,
+                    csv_value(label),
+                    (feature.get("geometry") or {}).get("type") or "None",
+                    json.dumps(feature.get("geometry"), ensure_ascii=False,
+                               separators=(",", ":")),
+                    *[
+                        csv_value(properties.get(field))
+                        for field in fields
+                    ],
+                ])
+                yield buffer.getvalue()
+
+        filename = f"{name}_filtered.csv"
+        media_type = "text/csv; charset=utf-8"
+        content = csv_rows()
+
+    disposition = f"attachment; filename*=UTF-8''{urllib.parse.quote(filename)}"
+    return StreamingResponse(
+        content, media_type=media_type,
+        headers={"Content-Disposition": disposition},
+    )
+
+
+def csv_value(value: Any) -> Any:
+    if value is None:
+        return ""
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, ensure_ascii=False)
+    if isinstance(value, str) and value.startswith(("=", "+", "-", "@", "\t", "\r")):
+        return "'" + value
+    return value
 
 
 @app.post("/api/geodata/index")

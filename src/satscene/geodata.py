@@ -577,6 +577,58 @@ def feature_lookup(dataset: dict[str, Any], field: str | None = None,
     return {"matches": len(rows), "features": rows}
 
 
+def matching_vector_features(
+    dataset: dict[str, Any],
+    search: str = "",
+    geometry_type: str = "",
+) -> Iterable[tuple[int, dict[str, Any]]]:
+    """Yield source features matching a case-insensitive text/type filter."""
+    query = search.strip().casefold()
+    geometry_filter = geometry_type.strip().casefold()
+    for index, feature in enumerate(dataset["features"]):
+        geometry = feature.get("geometry") or {}
+        kind = str(geometry.get("type") or "None")
+        if geometry_filter and kind.casefold() != geometry_filter:
+            continue
+        properties = feature.get("properties") or {}
+        if query:
+            searchable = " ".join(
+                [kind, _label_for(properties, index)]
+                + [f"{key} {value}" for key, value in properties.items()
+                   if not key.startswith("_")]
+            )
+            if query not in searchable.casefold():
+                continue
+        yield index, feature
+
+
+def vector_feature_page(
+    dataset: dict[str, Any],
+    search: str = "",
+    geometry_type: str = "",
+    offset: int = 0,
+    limit: int = 50,
+) -> dict[str, Any]:
+    """Return one page of feature attributes and the complete match count."""
+    rows = []
+    total = 0
+    for index, feature in matching_vector_features(dataset, search, geometry_type):
+        if offset <= total < offset + limit:
+            geometry = feature.get("geometry") or {}
+            properties = {
+                key: value for key, value in (feature.get("properties") or {}).items()
+                if not key.startswith("_")
+            }
+            rows.append({
+                "index": index + 1,
+                "label": _label_for(properties, index),
+                "geometry": geometry.get("type") or "None",
+                "properties": properties,
+            })
+        total += 1
+    return {"total": total, "offset": offset, "limit": limit, "features": rows}
+
+
 # ------------------------------------------------------------------ raster
 _ROLE_PATTERNS = {
     "blue": r"\b(blue|b0?2|band ?2)\b", "green": r"\b(green|b0?3)\b",

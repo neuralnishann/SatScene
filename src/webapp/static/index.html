@@ -21,7 +21,7 @@
   <link rel="stylesheet" href="/static/css/components.css?v=1.4.8">
   <link rel="stylesheet" href="/static/css/views.css?v=1.4.6">
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
-  <link rel="stylesheet" href="/static/css/geo.css?v=1.4.6">
+  <link rel="stylesheet" href="/static/css/geo.css?v=1.6.1">
 </head>
 
 <body>
@@ -473,6 +473,262 @@
                 </section>
               </div>
             </div>
+          </section>
+
+          <!-- ══════════ PROJECTS ══════════ -->
+          <section class="view-panel" :class="{ active: view === 'projects' }" aria-label="Projects">
+            <header class="view-head">
+              <div>
+                <p class="kicker">Persistent workspaces</p>
+                <h2 class="view-title">Projects</h2>
+                <p class="view-lede">Keep geospatial layers, map styling, and analysis context together across sessions.</p>
+              </div>
+              <div class="view-head-actions">
+                <button class="btn" type="button" :disabled="projectLoading" @click="loadProjects()">
+                  <svg class="icon icon--sm"><use href="#i-refresh" /></svg>Refresh
+                </button>
+              </div>
+            </header>
+
+            <div class="projects-workspace">
+              <aside class="stack">
+                <section class="panel stack">
+                  <div class="panel-head"><h3>New project</h3></div>
+                  <label class="field"><span>Name</span>
+                    <input class="input" v-model="projectNameDraft" maxlength="100"
+                      placeholder="e.g. North district land cover">
+                  </label>
+                  <label class="field"><span>Description</span>
+                    <textarea v-model="projectDescriptionDraft" maxlength="1000" rows="2"
+                      placeholder="Purpose, study area, or notes"></textarea>
+                  </label>
+                  <button class="btn btn-primary" type="button" :disabled="projectBusy"
+                    @click="createProject()">Create project</button>
+                </section>
+                <section class="panel">
+                  <div class="panel-head">
+                    <h3>Your projects</h3><span class="panel-meta">{{ projects.length }}</span>
+                  </div>
+                  <div class="project-list" v-if="projects.length">
+                    <button v-for="project in projects" :key="project.id" class="project-list-item"
+                      :class="{ 'is-active': activeProject?.id === project.id }" type="button"
+                      :disabled="projectLoading" @click="openProject(project.id)">
+                      <b>{{ project.name }}</b>
+                      <span>{{ project.layer_count }} layer{{ project.layer_count === 1 ? '' : 's' }}</span>
+                      <small>{{ project.description || 'No description' }}</small>
+                    </button>
+                  </div>
+                  <div class="empty-state" v-else>
+                    <svg class="icon"><use href="#i-layers" /></svg>
+                    <b>No projects yet</b>
+                    <p>Create a project to save data layers and map settings.</p>
+                  </div>
+                </section>
+              </aside>
+
+              <div class="stack" v-if="activeProject">
+                <section class="panel stack">
+                  <div class="panel-head">
+                    <div><p class="kicker">Project workspace</p><h3>{{ activeProject.name }}</h3></div>
+                    <div class="row-actions">
+                      <button class="btn btn-sm" type="button" :disabled="projectBusy" @click="saveProject()">Save project</button>
+                      <button class="btn btn-danger btn-sm" type="button" :disabled="projectBusy" @click="deleteProject()">Delete</button>
+                    </div>
+                  </div>
+                  <div class="project-fields">
+                    <label class="field"><span>Project name</span>
+                      <input class="input" v-model="projectName" maxlength="100"></label>
+                    <label class="field"><span>Description</span>
+                      <input class="input" v-model="projectDescription" maxlength="1000"></label>
+                  </div>
+                  <p class="status-text" role="status" v-if="projectStatus">{{ projectStatus }}</p>
+                </section>
+
+                <div class="project-workspace-grid">
+                  <section class="panel stack">
+                    <div class="panel-head">
+                      <h3>Layer manager</h3><span class="panel-meta">{{ activeProject.layers.length }} layers</span>
+                    </div>
+                    <div class="dropzone dropzone--compact" :class="{ 'is-dragging': projectLayerDrag }"
+                      role="button" tabindex="0" @click="$refs.fileProjectLayers.click()"
+                      @keydown.enter="$refs.fileProjectLayers.click()"
+                      @dragover.prevent="projectLayerDrag = true" @dragleave="projectLayerDrag = false"
+                      @drop.prevent="projectLayerDrag = false; uploadProjectLayers($event.dataTransfer.files)">
+                      <span class="dropzone-icon"><svg class="icon icon--lg"><use href="#i-upload" /></svg></span>
+                      <h3>Add geospatial layers</h3>
+                      <p>GeoJSON, Shapefile parts or ZIP, KML, GPX, CSV, GeoTIFF / COG</p>
+                      <input ref="fileProjectLayers" type="file" multiple class="hidden"
+                        accept=".geojson,.json,.zip,.shp,.shx,.dbf,.prj,.cpg,.kml,.gpx,.csv,.tif,.tiff,.jp2,.img,.vrt"
+                        @change="uploadProjectLayers($event.target.files); $event.target.value = ''">
+                    </div>
+                    <div class="project-layer-list" v-if="activeProject.layers.length">
+                      <article class="project-layer" v-for="(layer, index) in activeProject.layers"
+                        :key="layer.id">
+                        <div class="project-layer-main">
+                          <label class="project-layer-toggle">
+                            <input type="checkbox" v-model="layer.visible" :disabled="projectBusy"
+                              @change="updateProjectLayer(layer)">
+                            <span>{{ layer.name }}</span>
+                          </label>
+                          <span class="tag">{{ layer.kind }}</span>
+                          <p class="muted">{{ layer.summary.format }} · {{ layer.summary.source_crs || layer.summary.crs || 'CRS unknown' }}</p>
+                        </div>
+                        <label class="project-opacity"><span>Opacity</span>
+                          <input type="range" min="0" max="1" step="0.05" v-model.number="layer.opacity"
+                            :disabled="projectBusy" @input="drawProjectLayers()" @change="updateProjectLayer(layer)">
+                          <b>{{ Math.round(layer.opacity * 100) }}%</b>
+                        </label>
+                        <div class="row-actions">
+                          <button class="btn btn-sm" type="button" :disabled="projectBusy || index === 0"
+                            title="Move layer up" @click="moveProjectLayer(layer, -1)">↑</button>
+                          <button class="btn btn-sm" type="button" :disabled="projectBusy || index === activeProject.layers.length - 1"
+                            title="Move layer down" @click="moveProjectLayer(layer, 1)">↓</button>
+                          <button class="btn btn-danger btn-sm" type="button" :disabled="projectBusy"
+                            @click="removeProjectLayer(layer)">Remove</button>
+                        </div>
+                      </article>
+                    </div>
+                    <div class="empty-state" v-else>
+                      <b>No layers in this project</b>
+                      <p>Add vector or raster data to begin building the map.</p>
+                    </div>
+                  </section>
+
+                  <section class="panel project-map-panel">
+                    <div class="panel-head">
+                      <h3>Project map</h3>
+                      <div class="row-actions">
+                        <label class="project-basemap">
+                          <span class="sr-only">Project basemap</span>
+                          <select v-model="projectMapBasemap" aria-label="Project basemap">
+                            <option value="imagery">Satellite</option><option value="streets">Streets</option>
+                          </select>
+                        </label>
+                        <button class="btn btn-sm" type="button" @click="fitProjectLayers()">Zoom to layers</button>
+                      </div>
+                    </div>
+                    <div id="project-map" class="project-map"></div>
+                  </section>
+                </div>
+              </div>
+
+              <section class="panel empty-state" v-else>
+                <svg class="icon"><use href="#i-layers" /></svg>
+                <b>Select or create a project</b>
+                <p>Project layers and saved map settings will appear here.</p>
+              </section>
+            </div>
+            <p class="status-text" v-if="projectStatus && !activeProject" role="status">{{ projectStatus }}</p>
+          </section>
+
+          <!-- ══════════ IMAGERY CATALOG ══════════ -->
+          <section class="view-panel" :class="{ active: view === 'catalog' }" aria-label="Satellite imagery catalog">
+            <header class="view-head">
+              <div>
+                <p class="kicker">Discover open imagery</p>
+                <h2 class="view-title">Imagery catalog</h2>
+                <p class="view-lede">Search Sentinel-2 and Landsat scenes, inspect footprints and browse quicklook previews.</p>
+              </div>
+            </header>
+
+            <div class="catalog-workspace">
+              <aside class="panel stack catalog-filters">
+                <div class="panel-head"><h3>Search filters</h3></div>
+                <label class="field"><span>Sensor collection</span>
+                  <select class="input" v-model="catalogCollection">
+                    <option value="sentinel-2-c1-l2a">Sentinel-2 · Level-2A</option>
+                    <option value="landsat-c2-l2">Landsat · Collection 2 Level-2</option>
+                  </select>
+                </label>
+                <div class="catalog-date-fields">
+                  <label class="field"><span>From</span>
+                    <input class="input" type="date" v-model="catalogStartDate"></label>
+                  <label class="field"><span>To</span>
+                    <input class="input" type="date" v-model="catalogEndDate"></label>
+                </div>
+                <label class="field"><span>Maximum scene cloud cover · {{ catalogMaxCloud }}%</span>
+                  <input type="range" min="0" max="100" step="5" v-model.number="catalogMaxCloud"></label>
+                <label class="field"><span>Maximum results</span>
+                  <select class="input" v-model.number="catalogLimit">
+                    <option :value="10">10 scenes</option>
+                    <option :value="15">15 scenes</option>
+                    <option :value="30">30 scenes</option>
+                    <option :value="50">50 scenes</option>
+                  </select>
+                </label>
+                <button class="btn btn-primary" type="button" :disabled="catalogBusy"
+                  @click="searchSatelliteCatalog()">
+                  {{ catalogBusy ? 'Searching…' : 'Search visible map extent' }}
+                </button>
+                <p class="catalog-disclosure">
+                  Search sends the visible map bounds and selected filters to Earth Search by Element 84.
+                  Public quicklook images load from AWS when returned. No search runs until you click the button.
+                </p>
+                <section class="catalog-compare" v-if="catalogComparisonItems.length">
+                  <div class="panel-head">
+                    <h3>Scene comparison</h3>
+                    <button class="link-btn" type="button" @click="catalogCompareIds = []">Clear</button>
+                  </div>
+                  <p class="muted">Quicklook images only—not a pixel-level change analysis.</p>
+                  <div class="catalog-compare-grid">
+                    <article v-for="scene in catalogComparisonItems" :key="scene.id" class="catalog-compare-item">
+                      <img v-if="scene.thumbnail_url" :src="scene.thumbnail_url" :alt="'Quicklook for ' + scene.id">
+                      <div v-else class="catalog-no-preview">No preview available</div>
+                      <b>{{ scene.platform }}</b>
+                      <span>{{ formatCatalogDate(scene.datetime, false) }}</span>
+                      <button class="link-btn" type="button" @click="previewCatalogScene(scene)">Show on map</button>
+                    </article>
+                  </div>
+                </section>
+              </aside>
+
+              <section class="panel catalog-map-panel">
+                <div class="panel-head">
+                  <div><h3>Search area</h3><span class="panel-meta">Pan and zoom to set extent · map previews are quicklooks</span></div>
+                  <select class="input input--compact" v-model="catalogBasemap" aria-label="Catalog basemap">
+                    <option value="imagery">Satellite</option><option value="streets">Streets</option>
+                  </select>
+                </div>
+                <div id="catalog-map" class="catalog-map"></div>
+                <p class="status-text" role="status" v-if="catalogStatus">{{ catalogStatus }}</p>
+              </section>
+            </div>
+
+            <section class="panel catalog-results-panel">
+              <div class="panel-head">
+                <div><h3>Scenes</h3><span class="panel-meta">{{ catalogResults.length }} shown · {{ catalogMatched }} matched</span></div>
+                <span class="tag" v-if="catalogCompareIds.length">{{ catalogCompareIds.length }}/2 selected to compare</span>
+              </div>
+              <div class="catalog-results-grid" v-if="catalogResults.length">
+                <article class="catalog-scene" v-for="item in catalogResults" :key="item.id">
+                  <button class="catalog-scene-preview" type="button" @click="previewCatalogScene(item)"
+                    :aria-label="'Preview ' + item.id + ' on map'">
+                    <img v-if="item.thumbnail_url" :src="item.thumbnail_url" :alt="'Quicklook for ' + item.id">
+                    <span v-else class="catalog-no-preview">Preview unavailable</span>
+                  </button>
+                  <div class="catalog-scene-body">
+                    <div class="catalog-scene-title">
+                      <b>{{ item.platform }}</b><span>{{ item.cloud_cover == null ? 'Cloud unknown' : Number(item.cloud_cover).toFixed(1) + '% cloud' }}</span>
+                    </div>
+                    <p class="mono">{{ formatCatalogDate(item.datetime) }}</p>
+                    <p class="muted">{{ item.id }} · {{ item.collection_label }}<span v-if="item.instruments.length"> · {{ item.instruments.join(', ') }}</span><span v-if="item.gsd"> · {{ item.gsd }} m</span></p>
+                    <div class="row-actions">
+                      <button class="btn btn-sm" type="button" @click="previewCatalogScene(item)">Preview on map</button>
+                      <button class="btn btn-sm" type="button" :disabled="!catalogCompareIds.includes(item.id) && catalogCompareIds.length >= 2"
+                        @click="toggleCatalogCompare(item)">
+                        {{ catalogCompareIds.includes(item.id) ? 'Remove compare' : 'Compare' }}
+                      </button>
+                      <a v-if="item.visual_url" class="link-btn" :href="item.visual_url"
+                        target="_blank" rel="noopener noreferrer">Open visual COG</a>
+                    </div>
+                  </div>
+                </article>
+              </div>
+              <div class="empty-state" v-else-if="!catalogBusy">
+                <b>No scenes loaded</b>
+                <p>Set the map extent and filters, then search the public catalog.</p>
+              </div>
+            </section>
           </section>
 
           <!-- ══════════ MODEL LAB ══════════ -->
@@ -1081,7 +1337,8 @@
                         </select>
                       </label>
                       <label class="switch-row"><input type="checkbox" v-model="areaCountObjects">
-                        <span>Count objects (vehicles, aircraft, ships…)</span></label>
+                        <span>Count objects (slower)</span></label>
+                      <p class="metric-help">Object detection downloads sharper imagery and runs a separate model. Enable it only when you need object counts.</p>
                     </div>
                     <button class="btn btn-primary btn-block" type="button"
                       :disabled="!mapBbox || areaBusy || mapBboxTooLarge" @click="analyzeMapArea()">
@@ -1258,18 +1515,27 @@
                     <p class="field-hint">Dated Esri World Imagery Wayback releases. Pick two dates and preview them on the map.</p>
                     <div class="compare-dates">
                       <label class="field"><span>Before</span>
-                        <select v-model="compareBefore" aria-label="Before date" @focus="compareView = 'before'">
+                        <select v-model="compareBefore" aria-label="Before date"
+                          :disabled="waybackBusy || !waybackReleases.length" @focus="compareView = 'before'">
+                          <option v-if="!waybackReleases.length" value="" disabled>
+                            {{ waybackBusy ? 'Loading dates…' : 'Dates unavailable' }}
+                          </option>
                           <option v-for="r in waybackReleases" :key="r.id" :value="String(r.id)">{{ r.date }}</option>
                         </select>
                       </label>
                       <label class="field"><span>After</span>
-                        <select v-model="compareAfter" aria-label="After date" @focus="compareView = 'after'">
+                        <select v-model="compareAfter" aria-label="After date"
+                          :disabled="waybackBusy || !waybackReleases.length" @focus="compareView = 'after'">
                           <option value="latest">Current imagery</option>
                           <option v-for="r in waybackReleases" :key="r.id" :value="String(r.id)">{{ r.date }}</option>
                         </select>
                       </label>
                     </div>
-                    <p class="status-text" v-if="waybackStatus">{{ waybackStatus }}</p>
+                    <div class="wayback-load-row" v-if="waybackStatus">
+                      <p class="status-text" role="status">{{ waybackStatus }}</p>
+                      <button v-if="!waybackBusy" class="btn btn-sm" type="button"
+                        @click="loadWaybackReleases()">Retry dates</button>
+                    </div>
                     <div class="segmented segmented--full" role="group" aria-label="Map shows">
                       <button type="button" :class="{ 'is-active': compareView === 'before' }" @click="compareView = 'before'">Before</button>
                       <button type="button" :class="{ 'is-active': compareView === 'after' }" @click="compareView = 'after'">After</button>
@@ -1277,7 +1543,8 @@
                       <button type="button" :class="{ 'is-active': compareView === 'swipe' }" :disabled="!compareResult"
                         title="Drag a line across the map to compare both dates" @click="compareView = 'swipe'">Swipe</button>
                     </div>
-                    <label class="switch-row"><input type="checkbox" v-model="compareCountObjects"><span>Count objects on both dates</span></label>
+                    <label class="switch-row"><input type="checkbox" v-model="compareCountObjects"><span>Count objects on both dates (slower)</span></label>
+                    <p class="metric-help">Object counts require extra high-resolution imagery downloads and YOLO analysis for both dates.</p>
                     <label class="field"><span>Minimum changed pixels per confirmed tile · {{ compareMinChangePercent }}%</span>
                       <input type="range" min="1" max="25" step="1" v-model.number="compareMinChangePercent"></label>
                     <p class="metric-help">The selected checkpoint's confidence threshold also applies. Run the comparison again after changing this setting.</p>
@@ -1585,6 +1852,70 @@
                           <td>{{ b.band }}<span class="muted" v-if="b.description || b.color !== 'undefined'"> · {{ b.description || b.color }}</span></td>
                           <td class="num">{{ b.min }}</td><td class="num">{{ b.mean }}</td><td class="num">{{ b.max }}</td><td class="num">{{ percent(b.nodata_share) }}</td></tr></tbody>
                       </table></div>
+                    </section>
+
+                    <section class="panel map-card" v-if="geodataResult.kind === 'vector'">
+                      <div class="panel-head">
+                        <h3>Feature explorer</h3>
+                        <span class="panel-meta">{{ geodataFeatureTotal.toLocaleString() }} matches · {{ geodataResult.summary.feature_count.toLocaleString() }} total</span>
+                      </div>
+                      <div class="geodata-controls">
+                        <label class="field geodata-search">
+                          <span>Search attributes</span>
+                          <input class="input" type="search" v-model="geodataSearch"
+                            placeholder="Search names, values, or geometry…" aria-label="Search vector features"
+                            maxlength="200"
+                            :disabled="geodataFeaturesBusy" @keydown.enter.prevent="loadGeodataFeatures(true)">
+                        </label>
+                        <label class="field geodata-geometry">
+                          <span>Geometry type</span>
+                          <select v-model="geodataGeometryFilter" :disabled="geodataFeaturesBusy"
+                            @change="loadGeodataFeatures(true)"
+                            aria-label="Filter by geometry type">
+                            <option value="">All types</option>
+                            <option v-for="kind in geodataGeometryTypes" :key="kind" :value="kind">{{ kind }}</option>
+                          </select>
+                        </label>
+                        <button class="btn btn-sm" type="button" :disabled="geodataFeaturesBusy"
+                          @click="loadGeodataFeatures(true)">Search</button>
+                      </div>
+                      <div class="row-actions geodata-export-actions">
+                        <button class="btn btn-sm" type="button" @click="downloadGeodata('geojson')">Export filtered GeoJSON</button>
+                        <button class="btn btn-sm" type="button" @click="downloadGeodata('csv')">Export filtered CSV</button>
+                      </div>
+                      <p class="status-text" v-if="geodataFeaturesStatus">{{ geodataFeaturesStatus }}</p>
+                      <div class="table-scroll">
+                        <table class="data-table">
+                          <thead><tr>
+                            <th>#</th><th>Feature</th><th>Geometry</th>
+                            <th v-for="field in geodataTableFields" :key="field">{{ field }}</th>
+                          </tr></thead>
+                          <tbody>
+                            <tr v-for="feature in geodataFeatures" :key="feature.index">
+                              <td class="num">{{ feature.index }}</td>
+                              <td>{{ feature.label }}</td>
+                              <td>{{ feature.geometry }}</td>
+                              <td v-for="field in geodataTableFields" :key="field"
+                                :title="formatGeodataValue(feature.properties[field])">
+                                {{ formatGeodataValue(feature.properties[field]) }}
+                              </td>
+                            </tr>
+                            <tr v-if="!geodataFeaturesBusy && !geodataFeatures.length">
+                              <td :colspan="3 + geodataTableFields.length" class="muted">No matching features.</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                      <div class="geodata-pagination">
+                        <span>Showing {{ geodataFirstFeature }}–{{ geodataLastFeature }} of {{ geodataFeatureTotal.toLocaleString() }}</span>
+                        <div class="row-actions">
+                          <button class="btn btn-sm" type="button" :disabled="geodataFeaturesBusy || geodataFeaturePage === 0"
+                            @click="changeGeodataPage(geodataFeaturePage - 1)">Previous</button>
+                          <span class="panel-meta">Page {{ geodataFeaturePage + 1 }} of {{ geodataFeaturePageCount }}</span>
+                          <button class="btn btn-sm" type="button" :disabled="geodataFeaturesBusy || geodataFeaturePage + 1 >= geodataFeaturePageCount"
+                            @click="changeGeodataPage(geodataFeaturePage + 1)">Next</button>
+                        </div>
+                      </div>
                     </section>
 
                     <section class="panel map-card" v-if="geodataResult.kind === 'vector'">
@@ -2610,12 +2941,8 @@
   <script src="/static/vendor/vue.global.prod.js"></script>
   <script src="/static/vendor/chart.umd.min.js"></script>
   <script src="/static/vendor/leaflet/leaflet.js"></script>
-  <script src="/static/geo-workspace.js?v=1.4.6"></script>
-<<<<<<< HEAD
-  <script src="/static/app.js?v=1.4.6"></script>
-=======
-  <script src="/static/app.js?v=1.4.8"></script>
->>>>>>> dc8f545 (SatSceneAgentUpdate)
+  <script src="/static/geo-workspace.js?v=1.6.3"></script>
+  <script src="/static/app.js?v=1.6.0"></script>
 </body>
 
 </html>

@@ -640,6 +640,11 @@ layout and a token-based theme with complete dark and light modes:
   correct-vs-wrong confidence histograms, selective accuracy without flagged images,
   per-class precision/recall/F1 and a confusion-matrix heatmap. *Map area*, *Date
   compare* and *Geodata* share one interactive map (§1.6).
+- **Imagery catalog.** Search Sentinel-2 Collection 1 Level-2A and Landsat Collection 2
+  Level-2 through [Earth Search](https://earth-search.aws.element84.com/v1) by map extent, dates and maximum cloud cover. Searches
+  are user-triggered and send those filters to the public catalog; results include
+  scene metadata, quicklook thumbnails, map footprints and a two-scene side-by-side
+  quicklook comparison. Quicklooks are for browsing, not full-resolution analysis.
 
 ### 1.6 Map workspace and geospatial data pipeline
 

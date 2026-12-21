@@ -214,6 +214,8 @@ createApp({
     return {
       views: [
         { id: "dashboard", icon: "dashboard", label: "Overview", short: "Overview", group: "Workspace" },
+        { id: "projects", icon: "layers", label: "Projects", short: "Projects", group: "Workspace" },
+        { id: "catalog", icon: "globe", label: "Imagery catalog", short: "Catalog", group: "Workspace" },
         { id: "analyze", icon: "analyze", label: "Analysis", short: "Analysis", group: "Workspace" },
         { id: "detect", icon: "detect", label: "Detection", short: "Detect", group: "Workspace" },
         { id: "lab", icon: "lab", label: "Model lab", short: "Lab", group: "Models" },
@@ -870,6 +872,8 @@ createApp({
     },
     view(value) {
       if (value === "dashboard") this.loadDashboard();
+      if (value === "projects") this.loadProjects();
+      if (value === "catalog") this.initializeCatalog();
       if (value === "review") this.loadAgentContext();
       if (value === "lab") this.loadModelDiagnostics();
       if (value === "analyze") {
@@ -1309,7 +1313,6 @@ createApp({
         if (selected === this.selectedRun) this.modelDiagnosticsBusy = false;
       }
     },
-<<<<<<< HEAD
     renderModelLabCharts() {
       if (typeof Chart === "undefined" || this.view !== "lab") return;
       const history = this.modelDiagnostics?.training?.history || [];
@@ -1370,8 +1373,6 @@ createApp({
         });
       }
     },
-=======
->>>>>>> dc8f545 (SatSceneAgentUpdate)
     async loadAgentStatus() {
       try {
         const status = await requestJson("/api/agent/status");

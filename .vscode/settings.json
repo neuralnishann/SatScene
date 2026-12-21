@@ -10,5 +10,6 @@
         "**/main.log": true,
         "**/main.gz": true,
         "**/main.out": true
-    }
+    },
+    "python-envs.defaultEnvManager": "ms-python.python:venv"
 }

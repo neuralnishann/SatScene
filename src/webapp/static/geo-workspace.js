@@ -5,7 +5,11 @@
  * reactivity) so the map is never proxied.
  */
 (function () {
-  const GEO = { map: null, layers: {}, base: {}, draw: null, wayback: null };
+  const GEO = {
+    map: null, layers: {}, base: {}, draw: null, wayback: null,
+    projectMap: null, projectBase: {}, projectLayers: {},
+    catalogMap: null, catalogBase: {}, catalogFootprints: null, catalogPreview: null,
+  };
   const MAP_TABS = ["area", "compare", "geodata"];
   const LEVEL_ORDER = ["critical", "high", "medium", "info"];
   const OBJECT_GROUP_COLORS = {
@@ -103,20 +107,21 @@
         areaReviewNote: "",
         areaReviewStatus: "",
         areaReviewBusy: false,
-        areaCountObjects: true,
+        areaCountObjects: false,
         areaTileSize: 224,
         areaShowTiles: true,
         areaShowObjects: true,
         areaTileOpacity: 0.4,
         waybackReleases: [],
         waybackStatus: "",
+        waybackBusy: false,
         compareBefore: "",
         compareAfter: "latest",
         compareBusy: false,
         compareStatus: "",
         compareResult: null,
         compareView: "change",
-        compareCountObjects: true,
+        compareCountObjects: false,
         compareMinChangePercent: 5,
         changeOpacity: 0.85,
         compareShowRegions: true,
@@ -126,10 +131,43 @@
         compareRegionType: "all",
         compareSelectedRegion: null,
         compareSwipe: 50,
+        projects: [],
+        activeProject: null,
+        selectedProjectId: "",
+        projectName: "",
+        projectDescription: "",
+        projectNameDraft: "",
+        projectDescriptionDraft: "",
+        projectBusy: false,
+        projectLoading: false,
+        projectLayerDrag: false,
+        projectStatus: "",
+        projectMapBasemap: "imagery",
+        projectLayerData: {},
+        catalogCollection: "sentinel-2-c1-l2a",
+        catalogStartDate: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+        catalogEndDate: new Date().toISOString().slice(0, 10),
+        catalogMaxCloud: 30,
+        catalogLimit: 15,
+        catalogBusy: false,
+        catalogStatus: "",
+        catalogResults: [],
+        catalogMatched: 0,
+        catalogSelectedId: "",
+        catalogCompareIds: [],
+        catalogBasemap: "imagery",
         geodataBusy: false,
         geodataStatus: "",
         geodataResult: null,
         geodataDrag: false,
+        geodataSearch: "",
+        geodataGeometryFilter: "",
+        geodataFeaturePage: 0,
+        geodataFeaturePageSize: 25,
+        geodataFeatures: [],
+        geodataFeatureTotal: 0,
+        geodataFeaturesBusy: false,
+        geodataFeaturesStatus: "",
         geodataIndexBusy: false,
         geodataIndex: null,
         geodataIndexPreset: "ndvi",
@@ -242,9 +280,33 @@
         const fields = this.geodataResult?.summary?.fields || {};
         return Object.entries(fields).slice(0, 30).map(([name, profile]) => ({ name, ...profile }));
       },
+      geodataTableFields() {
+        return this.geodataFieldRows.slice(0, 4).map(field => field.name);
+      },
+      geodataGeometryTypes() {
+        return Object.keys(this.geodataResult?.summary?.geometry_types || {});
+      },
+      geodataFeaturePageCount() {
+        return Math.max(1, Math.ceil(this.geodataFeatureTotal / this.geodataFeaturePageSize));
+      },
+      geodataFirstFeature() {
+        return this.geodataFeatureTotal
+          ? this.geodataFeaturePage * this.geodataFeaturePageSize + 1 : 0;
+      },
+      geodataLastFeature() {
+        return Math.min(
+          (this.geodataFeaturePage + 1) * this.geodataFeaturePageSize,
+          this.geodataFeatureTotal,
+        );
+      },
       geodataBandOptions() {
         const count = this.geodataResult?.summary?.band_count || 0;
         return Array.from({ length: count }, (_, i) => i + 1);
+      },
+      catalogComparisonItems() {
+        return this.catalogCompareIds
+          .map(id => this.catalogResults.find(item => item.id === id))
+          .filter(Boolean);
       },
     },
     watch: {
@@ -260,6 +322,8 @@
         });
       },
       mapBasemap() { this.applyBasemap(); },
+      projectMapBasemap() { this.applyProjectBasemap(); },
+      catalogBasemap() { this.applyCatalogBasemap(); },
       mapLabels() { this.applyBasemap(); },
       areaShowTiles() { this.refreshMapOverlays(); },
       areaShowObjects() { this.refreshMapOverlays(); },
@@ -320,6 +384,217 @@
         this.applyBasemap();
         this.refreshMapOverlays();
         setTimeout(() => map.invalidateSize(), 120);
+      },
+      ensureProjectMap() {
+        if (typeof L === "undefined") {
+          this.projectStatus = "The map library did not load.";
+          return;
+        }
+        const element = document.getElementById("project-map");
+        if (!element) return;
+        if (GEO.projectMap && GEO.projectMap.getContainer() !== element) {
+          GEO.projectMap.remove();
+          GEO.projectMap = null;
+          GEO.projectLayers = {};
+        }
+        if (GEO.projectMap) {
+          GEO.projectMap.invalidateSize();
+          return;
+        }
+        const saved = this.activeProject?.map_state || {};
+        const center = saved.center || [55.7558, 37.6173];
+        const zoom = Number(saved.zoom) || 11;
+        const map = L.map(element, {
+          preferCanvas: true, zoomControl: true, worldCopyJump: true,
+          minZoom: 2, maxZoom: 19,
+        }).setView(center, zoom);
+        GEO.projectBase = {
+          imagery: L.tileLayer(
+            "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+            { maxZoom: 19, attribution: "Imagery © Esri, Maxar, Earthstar Geographics" }),
+          streets: L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+            { maxZoom: 19, attribution: "© OpenStreetMap contributors" }),
+        };
+        L.control.scale({ imperial: false }).addTo(map);
+        GEO.projectMap = map;
+        this.applyProjectBasemap();
+        this.drawProjectLayers();
+        setTimeout(() => map.invalidateSize(), 120);
+      },
+      ensureCatalogMap() {
+        if (typeof L === "undefined") {
+          this.catalogStatus = "The map library did not load.";
+          return;
+        }
+        const element = document.getElementById("catalog-map");
+        if (!element) return;
+        if (GEO.catalogMap && GEO.catalogMap.getContainer() !== element) {
+          GEO.catalogMap.remove();
+          GEO.catalogMap = null;
+          GEO.catalogFootprints = null;
+          GEO.catalogPreview = null;
+        }
+        if (GEO.catalogMap) {
+          GEO.catalogMap.invalidateSize();
+          return;
+        }
+        let center = this.activeProject?.map_state?.center;
+        let zoom = Number(this.activeProject?.map_state?.zoom) || 5;
+        if (!center && GEO.projectMap) {
+          const point = GEO.projectMap.getCenter();
+          center = [point.lat, point.lng];
+          zoom = GEO.projectMap.getZoom();
+        } else if (!center && GEO.map) {
+          const point = GEO.map.getCenter();
+          center = [point.lat, point.lng];
+          zoom = GEO.map.getZoom();
+        }
+        const map = L.map(element, {
+          preferCanvas: true, zoomControl: true, worldCopyJump: true,
+          minZoom: 2, maxZoom: 19,
+        }).setView(center || [55.7558, 37.6173], Math.min(zoom, 10));
+        GEO.catalogBase = {
+          imagery: L.tileLayer(
+            "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+            { maxZoom: 19, attribution: "Imagery © Esri, Maxar, Earthstar Geographics" }),
+          streets: L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+            { maxZoom: 19, attribution: "© OpenStreetMap contributors" }),
+        };
+        L.control.scale({ imperial: false }).addTo(map);
+        GEO.catalogMap = map;
+        this.applyCatalogBasemap();
+        this.drawCatalogFootprints();
+        setTimeout(() => map.invalidateSize(), 120);
+      },
+      applyCatalogBasemap() {
+        if (!GEO.catalogMap) return;
+        for (const layer of Object.values(GEO.catalogBase)) GEO.catalogMap.removeLayer(layer);
+        GEO.catalogBase[this.catalogBasemap === "streets" ? "streets" : "imagery"].addTo(GEO.catalogMap);
+      },
+      drawCatalogFootprints() {
+        if (!GEO.catalogMap) return;
+        if (GEO.catalogFootprints) GEO.catalogMap.removeLayer(GEO.catalogFootprints);
+        if (GEO.catalogPreview) GEO.catalogMap.removeLayer(GEO.catalogPreview);
+        GEO.catalogFootprints = L.layerGroup();
+        const colors = ["#4d8ef7", "#3fbf86", "#e5a640", "#a48bfa", "#f06a6a"];
+        for (const [index, item] of this.catalogResults.entries()) {
+          const selected = item.id === this.catalogSelectedId;
+          L.rectangle(latLngBounds(item.bbox), {
+            color: selected ? "#ffffff" : colors[index % colors.length],
+            weight: selected ? 3 : 1.5,
+            fillOpacity: selected ? 0.08 : 0.025,
+          }).on("click", () => this.previewCatalogScene(item))
+            .bindTooltip(item.id, { sticky: true })
+            .addTo(GEO.catalogFootprints);
+        }
+        GEO.catalogFootprints.addTo(GEO.catalogMap);
+        const selected = this.catalogResults.find(item => item.id === this.catalogSelectedId);
+        if (selected?.thumbnail_url) {
+          GEO.catalogPreview = L.imageOverlay(
+            selected.thumbnail_url, latLngBounds(selected.bbox), { opacity: 0.72, zIndex: 450 });
+          GEO.catalogPreview.addTo(GEO.catalogMap);
+        }
+      },
+      initializeCatalog() {
+        this.catalogStatus = "";
+        this.$nextTick(() => this.ensureCatalogMap());
+      },
+      async searchSatelliteCatalog() {
+        if (this.catalogBusy) return;
+        this.ensureCatalogMap();
+        if (!GEO.catalogMap) return;
+        const bounds = GEO.catalogMap.getBounds();
+        const bbox = [
+          Math.max(-180, bounds.getWest()), Math.max(-90, bounds.getSouth()),
+          Math.min(180, bounds.getEast()), Math.min(90, bounds.getNorth()),
+        ];
+        this.catalogBusy = true;
+        this.catalogStatus = "Searching Earth Search…";
+        this.catalogResults = [];
+        this.catalogCompareIds = [];
+        this.catalogSelectedId = "";
+        this.drawCatalogFootprints();
+        try {
+          const result = await fetchJson("/api/catalog/search", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              bbox, collection: this.catalogCollection,
+              start_date: this.catalogStartDate, end_date: this.catalogEndDate,
+              max_cloud: Number(this.catalogMaxCloud), limit: Number(this.catalogLimit),
+            }),
+          });
+          this.catalogResults = result.items || [];
+          this.catalogMatched = result.matched ?? this.catalogResults.length;
+          await this.$nextTick();
+          this.drawCatalogFootprints();
+          this.catalogStatus = this.catalogResults.length
+            ? `Showing ${this.catalogResults.length} of ${this.catalogMatched ?? this.catalogResults.length} matching scenes.`
+            : "No scenes matched this extent and date range. Try a wider map view or different filters.";
+        } catch (error) {
+          this.catalogStatus = `Catalog search failed: ${error.message}`;
+        } finally {
+          this.catalogBusy = false;
+        }
+      },
+      previewCatalogScene(item) {
+        this.catalogSelectedId = item.id;
+        this.drawCatalogFootprints();
+        if (GEO.catalogMap && item.bbox) {
+          GEO.catalogMap.fitBounds(latLngBounds(item.bbox), { maxZoom: 11, padding: [20, 20] });
+        }
+      },
+      toggleCatalogCompare(item) {
+        if (this.catalogCompareIds.includes(item.id)) {
+          this.catalogCompareIds = this.catalogCompareIds.filter(id => id !== item.id);
+        } else if (this.catalogCompareIds.length < 2) {
+          this.catalogCompareIds = [...this.catalogCompareIds, item.id];
+        } else {
+          this.catalogStatus = "Choose at most two scenes for a side-by-side preview.";
+        }
+      },
+      formatCatalogDate(value, includeTime = true) {
+        if (!value) return "Date unknown";
+        const parsed = new Date(value);
+        if (Number.isNaN(parsed.getTime())) return "Date unknown";
+        return parsed.toLocaleString(undefined, includeTime
+          ? { dateStyle: "medium", timeStyle: "short" }
+          : { dateStyle: "medium" });
+      },
+      applyProjectBasemap() {
+        if (!GEO.projectMap) return;
+        for (const layer of Object.values(GEO.projectBase)) GEO.projectMap.removeLayer(layer);
+        GEO.projectBase[this.projectMapBasemap === "streets" ? "streets" : "imagery"].addTo(GEO.projectMap);
+      },
+      drawProjectLayers() {
+        if (!GEO.projectMap) return;
+        for (const overlay of Object.values(GEO.projectLayers)) GEO.projectMap.removeLayer(overlay);
+        GEO.projectLayers = {};
+        const colors = ["#4d8ef7", "#3fbf86", "#e5a640", "#a48bfa", "#f06a6a"];
+        for (const layer of [...(this.activeProject?.layers || [])]
+          .sort((a, b) => b.position - a.position)) {
+          if (!layer.visible) continue;
+          const data = this.projectLayerData[layer.id];
+          if (!data) continue;
+          const color = colors[layer.position % colors.length];
+          if (data.kind === "vector" && data.geojson) {
+            GEO.projectLayers[layer.id] = L.geoJSON(data.geojson, {
+              style: () => ({
+                color, weight: 2, opacity: layer.opacity,
+                fillColor: color, fillOpacity: 0.18 * layer.opacity,
+              }),
+              pointToLayer: (_feature, latlng) => L.circleMarker(latlng, {
+                radius: 5, color: "#fff", weight: 1.2,
+                fillColor: color, fillOpacity: layer.opacity,
+              }),
+            }).addTo(GEO.projectMap);
+          } else if (data.kind === "raster" && data.overlay) {
+            GEO.projectLayers[layer.id] = L.imageOverlay(
+              data.overlay.url, latLngBounds(data.overlay.bounds),
+              { opacity: layer.opacity },
+            ).addTo(GEO.projectMap);
+          }
+        }
       },
       applyBasemap() {
         const map = GEO.map;
@@ -829,10 +1104,16 @@
       },
       // ------------------------------------------------------------ date compare
       async loadWaybackReleases() {
+        if (this.waybackBusy) return;
+        this.waybackBusy = true;
         this.waybackStatus = "Loading imagery dates…";
         try {
           const data = await fetchJson("/api/wayback/releases");
-          this.waybackReleases = data.releases;
+          this.waybackReleases = Array.isArray(data.releases) ? data.releases : [];
+          if (!this.waybackReleases.length) {
+            this.waybackStatus = "The Esri Wayback catalogue returned no imagery dates. Try again.";
+            return;
+          }
           this.waybackStatus = "";
           if (!this.compareBefore && data.releases.length) {
             const latestYear = Number(data.releases[0].date.slice(0, 4));
@@ -840,7 +1121,9 @@
             this.compareBefore = String((older || data.releases[data.releases.length - 1]).id);
           }
         } catch (error) {
-          this.waybackStatus = `Imagery dates unavailable: ${error.message}`;
+          this.waybackStatus = `Could not load imagery dates: ${error.message}`;
+        } finally {
+          this.waybackBusy = false;
         }
       },
       waybackLabel(id) {
@@ -893,6 +1176,255 @@
         this.compareCityTilesOnly = false;
         this.refreshMapOverlays();
       },
+      // ------------------------------------------------------------- projects
+      async loadProjects() {
+        this.projectStatus = "";
+        try {
+          const result = await fetchJson("/api/projects");
+          this.projects = result.projects || [];
+          const selected = this.projects.find(project => project.id === this.selectedProjectId)
+            || this.projects[0];
+          if (selected) {
+            await this.openProject(selected.id);
+          } else {
+            this.activeProject = null;
+            this.projectLayerData = {};
+            await this.$nextTick();
+            this.ensureProjectMap();
+            this.drawProjectLayers();
+          }
+        } catch (error) {
+          this.projectStatus = `Could not load projects: ${error.message}`;
+        }
+      },
+      async createProject() {
+        if (this.projectBusy) return;
+        const name = this.projectNameDraft.trim();
+        if (!name) {
+          this.projectStatus = "Enter a project name first.";
+          return;
+        }
+        this.projectBusy = true;
+        this.projectStatus = "Creating project…";
+        try {
+          const project = await fetchJson("/api/projects", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              name, description: this.projectDescriptionDraft.trim(),
+            }),
+          });
+          this.projectNameDraft = "";
+          this.projectDescriptionDraft = "";
+          this.projects = [project, ...this.projects];
+          await this.openProject(project.id);
+          this.projectStatus = "Project created.";
+        } catch (error) {
+          this.projectStatus = `Could not create project: ${error.message}`;
+        } finally {
+          this.projectBusy = false;
+        }
+      },
+      async openProject(projectId) {
+        if (this.projectLoading) return;
+        this.projectLoading = true;
+        this.projectStatus = "";
+        try {
+          const project = await fetchJson(`/api/projects/${encodeURIComponent(projectId)}`);
+          this.activeProject = project;
+          this.selectedProjectId = project.id;
+          this.projectName = project.name;
+          this.projectDescription = project.description || "";
+          this.projectLayerData = {};
+          await this.$nextTick();
+          this.ensureProjectMap();
+          this.drawProjectLayers();
+          const errors = [];
+          await Promise.all(project.layers.filter(layer => layer.visible).map(async layer => {
+            try {
+              this.projectLayerData[layer.id] = await fetchJson(
+                `/api/projects/${project.id}/layers/${layer.id}/data`);
+            } catch (error) {
+              errors.push(`${layer.name}: ${error.message}`);
+            }
+          }));
+          await this.$nextTick();
+          this.projectMapBasemap = project.map_state?.basemap === "streets" ? "streets" : "imagery";
+          this.ensureProjectMap();
+          if (project.map_state?.center) {
+            GEO.projectMap?.setView(project.map_state.center, Number(project.map_state.zoom) || 11);
+          } else {
+            this.fitProjectLayers();
+          }
+          this.drawProjectLayers();
+          if (errors.length) this.projectStatus = `Some layers could not be opened: ${errors.join("; ")}`;
+        } catch (error) {
+          this.projectStatus = `Could not open project: ${error.message}`;
+        } finally {
+          this.projectLoading = false;
+        }
+      },
+      async saveProject() {
+        if (!this.activeProject || this.projectBusy) return;
+        const center = GEO.projectMap?.getCenter();
+        const mapState = {
+          center: center ? [center.lat, center.lng] : this.activeProject.map_state?.center || null,
+          zoom: GEO.projectMap?.getZoom() || this.activeProject.map_state?.zoom || 11,
+          basemap: this.projectMapBasemap,
+        };
+        this.projectBusy = true;
+        this.projectStatus = "Saving project…";
+        try {
+          const project = await fetchJson(`/api/projects/${this.activeProject.id}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              name: this.projectName.trim(),
+              description: this.projectDescription.trim(),
+              map_state: mapState,
+            }),
+          });
+          this.activeProject = project;
+          this.projects = this.projects.map(item => item.id === project.id
+            ? { ...item, name: project.name, description: project.description,
+              updated_at: project.updated_at, layer_count: project.layers.length }
+            : item);
+          this.projectStatus = "Project saved.";
+        } catch (error) {
+          this.projectStatus = `Could not save project: ${error.message}`;
+        } finally {
+          this.projectBusy = false;
+        }
+      },
+      async deleteProject() {
+        if (!this.activeProject || this.projectBusy) return;
+        if (!window.confirm(`Delete "${this.activeProject.name}" and its copied layer files?`)) return;
+        const projectId = this.activeProject.id;
+        this.projectBusy = true;
+        try {
+          await fetchJson(`/api/projects/${projectId}`, { method: "DELETE" });
+          this.activeProject = null;
+          this.selectedProjectId = "";
+          this.projectLayerData = {};
+          this.projects = this.projects.filter(project => project.id !== projectId);
+          this.drawProjectLayers();
+          this.projectStatus = "Project deleted.";
+        } catch (error) {
+          this.projectStatus = `Could not delete project: ${error.message}`;
+        } finally {
+          this.projectBusy = false;
+        }
+      },
+      async uploadProjectLayers(fileList) {
+        const files = [...(fileList || [])].filter(file => !file.name.startsWith("._"));
+        if (!this.activeProject || !files.length || this.projectBusy) return;
+        this.projectBusy = true;
+        this.projectStatus = `Adding ${files.length === 1 ? files[0].name : files.length + " files"}…`;
+        const form = new FormData();
+        for (const file of files) form.append("files", file);
+        try {
+          await fetchJson(`/api/projects/${this.activeProject.id}/layers`, {
+            method: "POST", body: form,
+          });
+          await this.openProject(this.activeProject.id);
+          this.projects = (await fetchJson("/api/projects")).projects || [];
+          this.projectStatus = "Layer added to project.";
+        } catch (error) {
+          this.projectStatus = `Could not add project layer: ${error.message}`;
+        } finally {
+          this.projectBusy = false;
+        }
+      },
+      async loadProjectLayerData(layer) {
+        if (!this.activeProject || this.projectLayerData[layer.id]) return;
+        try {
+          this.projectLayerData[layer.id] = await fetchJson(
+            `/api/projects/${this.activeProject.id}/layers/${layer.id}/data`);
+        } catch (error) {
+          this.projectStatus = `Could not display ${layer.name}: ${error.message}`;
+        }
+      },
+      async updateProjectLayer(layer) {
+        if (!this.activeProject) return;
+        if (layer.visible) await this.loadProjectLayerData(layer);
+        this.drawProjectLayers();
+        try {
+          const updated = await fetchJson(
+            `/api/projects/${this.activeProject.id}/layers/${layer.id}`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                visible: layer.visible, opacity: layer.opacity, position: layer.position,
+              }),
+            });
+          this.activeProject.layers = this.activeProject.layers.map(item =>
+            item.id === updated.id ? updated : item);
+          this.drawProjectLayers();
+        } catch (error) {
+          const projectId = this.activeProject.id;
+          await this.openProject(projectId);
+          this.projectStatus = `Could not save layer settings: ${error.message}`;
+        }
+      },
+      async saveProjectLayerPositions() {
+        if (!this.activeProject) return;
+        await Promise.all(this.activeProject.layers.map(layer => fetchJson(
+          `/api/projects/${this.activeProject.id}/layers/${layer.id}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              visible: layer.visible, opacity: layer.opacity, position: layer.position,
+            }),
+          })));
+      },
+      async moveProjectLayer(layer, direction) {
+        if (!this.activeProject || this.projectBusy) return;
+        const layers = [...this.activeProject.layers].sort((a, b) => a.position - b.position);
+        const from = layers.findIndex(item => item.id === layer.id);
+        const to = from + direction;
+        if (to < 0 || to >= layers.length) return;
+        [layers[from], layers[to]] = [layers[to], layers[from]];
+        layers.forEach((item, index) => { item.position = index; });
+        this.activeProject.layers = layers;
+        this.drawProjectLayers();
+        try {
+          await this.saveProjectLayerPositions();
+        } catch (error) {
+          this.projectStatus = `Could not reorder layers: ${error.message}`;
+          await this.openProject(this.activeProject.id);
+        }
+      },
+      async removeProjectLayer(layer) {
+        if (!this.activeProject || this.projectBusy) return;
+        if (!window.confirm(`Remove "${layer.name}" and its copied files from this project?`)) return;
+        this.projectBusy = true;
+        try {
+          await fetchJson(`/api/projects/${this.activeProject.id}/layers/${layer.id}`, {
+            method: "DELETE",
+          });
+          delete this.projectLayerData[layer.id];
+          this.activeProject.layers = this.activeProject.layers.filter(item => item.id !== layer.id);
+          this.activeProject.layers.forEach((item, index) => { item.position = index; });
+          this.drawProjectLayers();
+          await this.saveProjectLayerPositions();
+          this.projects = (await fetchJson("/api/projects")).projects || [];
+        } catch (error) {
+          this.projectStatus = `Could not remove layer: ${error.message}`;
+        } finally {
+          this.projectBusy = false;
+        }
+      },
+      fitProjectLayers() {
+        if (!GEO.projectMap || !this.activeProject?.layers.length) return;
+        const bounds = L.latLngBounds([]);
+        for (const layer of this.activeProject.layers.filter(item => item.visible)) {
+          const extent = layer.summary?.bounds_wgs84;
+          if (extent?.length === 4) {
+            bounds.extend([[extent[1], extent[0]], [extent[3], extent[2]]]);
+          }
+        }
+        if (bounds.isValid()) GEO.projectMap.fitBounds(bounds, { padding: [24, 24] });
+      },
       // ------------------------------------------------------------ geodata
       async loadGeodata(fileList) {
         const files = [...(fileList || [])].filter(file => !file.name.startsWith("._"));
@@ -906,6 +1438,12 @@
         try {
           const result = await fetchJson("/api/geodata/inspect", { method: "POST", body: form });
           this.geodataResult = result;
+          this.geodataSearch = "";
+          this.geodataGeometryFilter = "";
+          this.geodataFeaturePage = 0;
+          this.geodataFeatures = [];
+          this.geodataFeatureTotal = 0;
+          this.geodataFeaturesStatus = "";
           this.geodataStatus = result.overlay_error ? `Loaded; not placed on the map: ${result.overlay_error}` : "";
           const roles = result.summary.band_roles || {};
           this.geodataBandA = roles.nir || null;
@@ -913,12 +1451,57 @@
           this.refreshMapOverlays();
           const bounds = result.summary.bounds_wgs84;
           if (bounds) this.fitResultBounds(bounds);
+          if (result.kind === "vector") await this.loadGeodataFeatures(true);
           this.pushToast(`${result.summary.format} loaded`, "ok");
         } catch (error) {
           this.geodataStatus = `Could not read the data: ${error.message}`;
         } finally {
           this.geodataBusy = false;
         }
+      },
+      async loadGeodataFeatures(resetPage = false) {
+        if (this.geodataFeaturesBusy || this.geodataResult?.kind !== "vector") return;
+        if (resetPage) this.geodataFeaturePage = 0;
+        this.geodataFeaturesBusy = true;
+        this.geodataFeaturesStatus = "";
+        const params = new URLSearchParams({
+          search: this.geodataSearch.trim(),
+          geometry_type: this.geodataGeometryFilter,
+          offset: String(this.geodataFeaturePage * this.geodataFeaturePageSize),
+          limit: String(this.geodataFeaturePageSize),
+        });
+        try {
+          const result = await fetchJson(`/api/geodata/features?${params}`);
+          this.geodataFeatures = result.features;
+          this.geodataFeatureTotal = result.total;
+        } catch (error) {
+          this.geodataFeaturesStatus = `Could not load features: ${error.message}`;
+        } finally {
+          this.geodataFeaturesBusy = false;
+        }
+      },
+      formatGeodataValue(value) {
+        if (value == null || value === "") return "—";
+        const text = typeof value === "object" ? JSON.stringify(value) : String(value);
+        return text.length > 120 ? `${text.slice(0, 117)}…` : text;
+      },
+      downloadGeodata(format) {
+        const params = new URLSearchParams({
+          format,
+          search: this.geodataSearch.trim(),
+          geometry_type: this.geodataGeometryFilter,
+        });
+        const link = document.createElement("a");
+        link.href = `/api/geodata/export?${params}`;
+        link.download = "";
+        document.body.append(link);
+        link.click();
+        link.remove();
+      },
+      changeGeodataPage(page) {
+        if (page < 0 || page >= this.geodataFeaturePageCount) return;
+        this.geodataFeaturePage = page;
+        this.loadGeodataFeatures();
       },
       async computeGeodataIndex() {
         if (this.geodataIndexBusy) return;
