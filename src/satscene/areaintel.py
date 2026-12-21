@@ -415,8 +415,8 @@ def pixel_change(path_a: str | Path, path_b: str | Path, output_png: str | Path 
     a_u8, b_u8 = _to_uint8(a), _to_uint8(b)
     if a.shape != b.shape:
         raise ValueError(f"rasters are not aligned: {a.shape} vs {b.shape}")
-    a = a.astype("float64")
-    b = b.astype("float64")
+    a = a.astype("float32")
+    b = b.astype("float32")
     valid = (a.sum(2) > 0) & (b.sum(2) > 0)
     if valid.mean() < 0.05:
         raise ValueError("the two rasters have almost no overlapping valid pixels")

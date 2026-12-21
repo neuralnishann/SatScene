@@ -23,10 +23,14 @@ from satscene import webserver
 def isolated_cache(tmp_path, monkeypatch):
     """Keep server state, generated files, and sessions isolated per test."""
     saved = dict(webserver._cache)
+    webserver._cache.pop("studio_projects", None)
     work_dir = tmp_path / "studio"
     work_dir.mkdir()
     monkeypatch.setattr(webserver, "WORK_DIR", work_dir)
     monkeypatch.setattr(webserver, "DB_PATH", tmp_path / "geo.duckdb")
+    projects_dir = tmp_path / "studio_projects"
+    monkeypatch.setattr(webserver, "PROJECTS_DIR", projects_dir)
+    monkeypatch.setattr(webserver, "PROJECTS_DB_PATH", projects_dir / "projects.sqlite3")
     yield
     webserver._cache.clear()
     webserver._cache.update(saved)
@@ -1246,9 +1250,13 @@ AREA = {"west": "37.60", "south": "55.70", "east": "37.61", "north": "55.71"}
 
 def test_area_analyze_describes_and_flags_a_drawn_area(monkeypatch, tmp_path, client):
     calls, database = _fake_area_backend(monkeypatch, tmp_path)
+    def reject_unrequested_object_count(*args, **kwargs):
+        pytest.fail("object counting should be opt-in for map area analysis")
+
+    monkeypatch.setattr(webserver, "_count_objects", reject_unrequested_object_count)
     try:
         response = client.post("/api/area/analyze",
-                               data={**AREA, "tile_size": "224", "count_objects": "false"})
+                               data={**AREA, "tile_size": "224"})
         assert response.status_code == 200, response.text
         payload = response.json()
         area = payload["area"]
@@ -1281,10 +1289,13 @@ def test_area_analyze_rejects_oversized_or_inverted_areas(monkeypatch, tmp_path,
 
 def test_area_compare_measures_pixel_change_between_dates(monkeypatch, tmp_path, client):
     calls, database = _fake_area_backend(monkeypatch, tmp_path, darker_after=True)
+    def reject_unrequested_object_count(*args, **kwargs):
+        pytest.fail("object counting should be opt-in for date comparisons")
+
+    monkeypatch.setattr(webserver, "_count_objects", reject_unrequested_object_count)
     try:
         response = client.post("/api/area/compare", data={
-            **AREA, "before_release": "123", "after_release": "latest",
-            "count_objects": "false"})
+            **AREA, "before_release": "123", "after_release": "latest"})
         assert response.status_code == 200, response.text
         payload = response.json()
         assert [c["tile_url"] is None for c in calls] == [False, True]
@@ -1357,3 +1368,206 @@ def test_geodata_inspect_index_and_classify(monkeypatch, tmp_path, client):
 
     bad = client.post("/api/geodata/inspect", files={"files": ("notes.txt", b"hi", "text/plain")})
     assert bad.status_code == 422
+
+
+def test_geodata_vector_search_pagination_and_filtered_exports(client):
+    import csv
+
+    geojson = json.dumps({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {"name": "North Park", "zone": "green"},
+         "geometry": {"type": "Polygon", "coordinates": [[[1, 1], [1.01, 1],
+                                                            [1.01, 1.01], [1, 1]]]}},
+        {"type": "Feature", "properties": {"name": "Main Road", "zone": "transport"},
+         "geometry": {"type": "LineString", "coordinates": [[1, 1], [1.01, 1.01]]}},
+        {"type": "Feature", "properties": {
+            "name": "South Park", "zone": "green", "note": "=1+1"},
+         "geometry": {"type": "Point", "coordinates": [1.02, 1.02]}},
+    ]})
+    loaded = client.post(
+        "/api/geodata/inspect",
+        files={"files": ("places.geojson", geojson, "application/geo+json")})
+    assert loaded.status_code == 200, loaded.text
+
+    page = client.get("/api/geodata/features", params={
+        "search": "park", "offset": 1, "limit": 1})
+    assert page.status_code == 200, page.text
+    assert page.json()["total"] == 2
+    assert page.json()["features"][0]["label"] == "South Park"
+
+    by_type = client.get("/api/geodata/features", params={
+        "geometry_type": "LineString"})
+    assert by_type.json()["total"] == 1
+    assert by_type.json()["features"][0]["label"] == "Main Road"
+    assert client.get("/api/geodata/features", params={"limit": 101}).status_code == 422
+
+    geojson_export = client.get("/api/geodata/export", params={"search": "park"})
+    assert geojson_export.status_code == 200
+    exported_features = geojson_export.json()["features"]
+    assert [feature["properties"]["name"] for feature in exported_features] == [
+        "North Park", "South Park"]
+    assert all("_area_km2" not in feature["properties"] for feature in exported_features)
+
+    csv_export = client.get("/api/geodata/export", params={
+        "format": "csv", "geometry_type": "Point"})
+    rows = list(csv.DictReader(io.StringIO(csv_export.text)))
+    assert len(rows) == 1
+    assert rows[0]["label"] == "South Park"
+    assert rows[0]["attr:zone"] == "green"
+    assert rows[0]["attr:note"] == "'=1+1"
+
+
+def test_studio_projects_persist_layers_and_map_preferences(client, tmp_path):
+    created = client.post("/api/projects", json={
+        "name": "Coastal survey", "description": "Review shoreline change"})
+    assert created.status_code == 200, created.text
+    project = created.json()
+    project_id = project["id"]
+    assert project["layers"] == []
+
+    updated = client.put(f"/api/projects/{project_id}", json={
+        "name": "Coastal survey 2026",
+        "description": "Baseline shoreline",
+        "map_state": {"center": [55.7, 37.6], "zoom": 12, "basemap": "streets"},
+    })
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["map_state"]["basemap"] == "streets"
+
+    source = json.dumps({"type": "FeatureCollection", "features": [{
+        "type": "Feature", "properties": {"name": "Harbor"},
+        "geometry": {"type": "Point", "coordinates": [37.6, 55.7]},
+    }]})
+    too_many_files = client.post(
+        f"/api/projects/{project_id}/layers",
+        files=[("files", (f"layer-{index}.geojson", source, "application/geo+json"))
+               for index in range(13)])
+    assert too_many_files.status_code == 413
+
+    layer_response = client.post(
+        f"/api/projects/{project_id}/layers",
+        files={"files": ("harbor.geojson", source, "application/geo+json")})
+    assert layer_response.status_code == 200, layer_response.text
+    layer = layer_response.json()
+    assert layer["kind"] == "vector" and layer["visible"] is True
+    assert layer["summary"]["feature_count"] == 1
+
+    layer_data = client.get(
+        f"/api/projects/{project_id}/layers/{layer['id']}/data")
+    assert layer_data.status_code == 200, layer_data.text
+    assert layer_data.json()["geojson"]["features"][0]["properties"]["name"] == "Harbor"
+
+    layer_update = client.put(
+        f"/api/projects/{project_id}/layers/{layer['id']}",
+        json={"visible": False, "opacity": 0.4, "position": 0})
+    assert layer_update.status_code == 200
+    assert layer_update.json()["visible"] is False
+    assert layer_update.json()["opacity"] == pytest.approx(0.4)
+    assert client.put(
+        f"/api/projects/{project_id}/layers/{layer['id']}",
+        json={"visible": False, "opacity": 2, "position": 0},
+    ).status_code == 422
+
+    persisted = client.get(f"/api/projects/{project_id}").json()
+    assert persisted["name"] == "Coastal survey 2026"
+    assert persisted["layers"][0]["id"] == layer["id"]
+    assert "files" not in persisted["layers"][0]
+
+    projects_dir = webserver.PROJECTS_DIR
+    layer_dir = projects_dir / project_id / layer["id"]
+    assert (layer_dir / "harbor.geojson").is_file()
+    assert client.delete(
+        f"/api/projects/{project_id}/layers/{layer['id']}").status_code == 200
+    assert not layer_dir.exists()
+    assert client.delete(f"/api/projects/{project_id}").status_code == 200
+    assert client.get("/api/projects").json()["projects"] == []
+    assert not (projects_dir / project_id).exists()
+
+
+def test_satellite_catalog_search_filters_and_simplifies_stac_items(client, monkeypatch):
+    request = {}
+
+    class Response:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "numberMatched": 2,
+                "features": [
+                    {
+                        "id": "scene-clear",
+                        "properties": {
+                            "datetime": "2025-01-28T19:04:37Z",
+                            "platform": "sentinel-2c",
+                            "instruments": ["msi"],
+                            "eo:cloud_cover": 3.2,
+                            "gsd": 10,
+                        },
+                        "bbox": [-123, 36, -121, 38],
+                        "assets": {
+                            "thumbnail": {"href": "https://data.example/preview.jpg"},
+                            "visual": {"href": "https://data.example/visual.tif"},
+                        },
+                    },
+                    {
+                        "id": "scene-cloudy",
+                        "properties": {"datetime": "2025-01-27T19:00:00Z",
+                                       "eo:cloud_cover": 70},
+                        "bbox": [-123, 36, -121, 38],
+                        "assets": {},
+                    },
+                ],
+            }
+
+    def fake_post(url, *, json, timeout):
+        request.update(url=url, body=json, timeout=timeout)
+        return Response()
+
+    monkeypatch.setattr(webserver.requests, "post", fake_post)
+    response = client.post("/api/catalog/search", json={
+        "bbox": [-122.5, 37.5, -122.3, 37.8],
+        "collection": "sentinel-2-c1-l2a",
+        "start_date": "2025-01-01",
+        "end_date": "2025-01-31",
+        "max_cloud": 30,
+        "limit": 10,
+    })
+
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["matched"] == 2 and result["returned"] == 1
+    assert result["items"][0]["id"] == "scene-clear"
+    assert result["items"][0]["thumbnail_url"] == "https://data.example/preview.jpg"
+    assert result["items"][0]["visual_url"] == "https://data.example/visual.tif"
+    assert request["url"] == webserver._EARTH_SEARCH_SEARCH_URL
+    assert request["timeout"] == (5, 25)
+    assert request["body"]["datetime"] == "2025-01-01T00:00:00Z/2025-01-31T23:59:59Z"
+    assert request["body"]["query"] == {"eo:cloud_cover": {"lte": 30.0}}
+
+
+def test_satellite_catalog_rejects_invalid_extent_before_network_call(client, monkeypatch):
+    def unexpected_request(*_args, **_kwargs):
+        raise AssertionError("Invalid catalog search must not call Earth Search.")
+
+    monkeypatch.setattr(webserver.requests, "post", unexpected_request)
+    response = client.post("/api/catalog/search", json={
+        "bbox": [-122.5, 37.5, -122.5, 37.8],
+        "collection": "sentinel-2-c1-l2a",
+        "start_date": "2025-01-01",
+        "end_date": "2025-01-31",
+    })
+    assert response.status_code == 422
+
+
+def test_satellite_catalog_reports_upstream_timeout(client, monkeypatch):
+    def timeout_request(*_args, **_kwargs):
+        raise webserver.requests.Timeout("catalog timed out")
+
+    monkeypatch.setattr(webserver.requests, "post", timeout_request)
+    response = client.post("/api/catalog/search", json={
+        "bbox": [-122.5, 37.5, -122.3, 37.8],
+        "collection": "landsat-c2-l2",
+        "start_date": "2025-01-01",
+        "end_date": "2025-01-31",
+    })
+    assert response.status_code == 504
+    assert response.json()["detail"] == "Earth Search did not respond in time."
