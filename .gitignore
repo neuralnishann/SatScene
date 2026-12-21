@@ -50,6 +50,7 @@ build/
 dist/
 *.egg-info/
 .ipynb_checkpoints/
+/notebooks/*.ipynb
 
 # LaTeX build output generated in the repository root
 /*.aux
