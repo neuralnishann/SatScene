@@ -15,7 +15,10 @@ ENV PIP_NO_CACHE_DIR=1 \
     PYTHONPATH=/app/src \
     XDG_CACHE_HOME=/tmp/.cache \
     MPLCONFIGDIR=/tmp/matplotlib \
-    TORCH_HOME=/tmp/torch
+    TORCH_HOME=/tmp/torch \
+    SATSCENE_STUDIO_HOST=0.0.0.0 \
+    SATSCENE_STUDIO_REMOTE_AUTH=1 \
+    SATSCENE_ALLOWED_HOSTS=*
 
 ARG APP_UID=1000
 
@@ -48,5 +51,4 @@ RUN python -c "import rasterio, torch, torchvision, timm; import satscene.webser
 
 EXPOSE 8000
 
-ENTRYPOINT ["python", "-m", "uvicorn", "satscene.webserver:app", \
-            "--host", "0.0.0.0", "--port", "8000"]
+ENTRYPOINT ["python", "-m", "satscene.webserver"]

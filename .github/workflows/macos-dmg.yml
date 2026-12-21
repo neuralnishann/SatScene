@@ -1,0 +1,37 @@
+name: macOS DMG
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-upload:
+    strategy:
+      matrix:
+        include:
+          - runner: macos-15
+            architecture: arm64
+          - runner: macos-15-intel
+            architecture: x86_64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Check out release source
+        uses: actions/checkout@v4
+
+      - name: Build installer disk image
+        run: |
+          VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' pyproject.toml | head -n 1)"
+          bash scripts/build_macos_dmg.sh \
+            "dist/SatSceneStudio-${VERSION}-macos-${{ matrix.architecture }}.dmg"
+
+      - name: Attach DMG to the GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' pyproject.toml | head -n 1)"
+          gh release upload "$RELEASE_TAG" \
+            "dist/SatSceneStudio-${VERSION}-macos-${{ matrix.architecture }}.dmg"

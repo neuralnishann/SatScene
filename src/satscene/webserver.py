@@ -22,8 +22,11 @@ and :mod:`satscene.registry`; heavy resources are cached per-process.
 from __future__ import annotations
 
 import csv
+import ipaddress
 import json
+import os
 import platform
+import secrets
 import shutil
 import threading
 import time
@@ -35,8 +38,9 @@ from typing import Any, Iterator, Literal
 
 import numpy as np
 import requests
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.security import HTTPBasic
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -70,11 +74,75 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "webapp" / "static"
 DB_PATH = ROOT / "runs" / "geo.duckdb"
 
 app = FastAPI(title="SatScene Studio", version="0.3.0")
+_allowed_hosts = [
+    host.strip()
+    for host in os.environ.get(
+        "SATSCENE_ALLOWED_HOSTS", "localhost,127.0.0.1"
+    ).split(",")
+    if host.strip()
+]
+if not _allowed_hosts:
+    raise RuntimeError("SATSCENE_ALLOWED_HOSTS must contain at least one host.")
 app.add_middleware(
     TrustedHostMiddleware,
-    allowed_hosts=["localhost", "127.0.0.1"],
+    allowed_hosts=_allowed_hosts,
 )
+_remote_basic_auth = HTTPBasic(auto_error=False, realm="SatScene Studio")
 _cache: dict[str, Any] = {}
+
+
+def _is_loopback_address(host: str) -> bool:
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return host.lower() == "localhost"
+
+
+@app.middleware("http")
+async def require_remote_auth(request: Request, call_next):
+    """Require Basic auth for network mode and non-loopback clients."""
+    client = request.client
+    remote_mode = os.environ.get("SATSCENE_STUDIO_REMOTE_AUTH") == "1"
+    if (
+        not remote_mode
+        and client is not None
+        and _is_loopback_address(client.host)
+    ):
+        return await call_next(request)
+
+    username = os.environ.get("SATSCENE_STUDIO_USERNAME")
+    password = os.environ.get("SATSCENE_STUDIO_PASSWORD")
+    if not username or not password:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "detail": (
+                    "Network access requires SATSCENE_STUDIO_USERNAME and "
+                    "SATSCENE_STUDIO_PASSWORD."
+                )
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    credentials = await _remote_basic_auth(request)
+    provided_username = credentials.username if credentials else ""
+    provided_password = credentials.password if credentials else ""
+    username_matches = secrets.compare_digest(
+        username.encode("utf-8"), provided_username.encode("utf-8")
+    )
+    password_matches = secrets.compare_digest(
+        password.encode("utf-8"), provided_password.encode("utf-8")
+    )
+    if not (username_matches and password_matches):
+        return JSONResponse(
+            status_code=401,
+            content={"detail": "Authentication required."},
+            headers={
+                "WWW-Authenticate": 'Basic realm="SatScene Studio"',
+                "Cache-Control": "no-store",
+            },
+        )
+    return await call_next(request)
 
 
 class TileCorrection(BaseModel):
@@ -1608,6 +1676,12 @@ def _clear_agent_context_state() -> None:
     _cache.pop("active_change", None)
 
 
+def _clear_studio_analysis_state() -> None:
+    _clear_agent_context_state()
+    for key in ("active_area", "area_preview", "change_composite", "active_geodata"):
+        _cache.pop(key, None)
+
+
 @app.delete("/api/agent/context")
 def api_clear_agent_context() -> dict[str, Any]:
     """Forget the current analysis (the agent's context) — 'New analysis'."""
@@ -1617,9 +1691,9 @@ def api_clear_agent_context() -> dict[str, Any]:
 
 @app.delete("/api/cache")
 def api_clear_cache() -> dict[str, Any]:
-    """Clear live state, generated Studio artifacts, and uploaded files."""
+    """Clear active analysis state, generated Studio scratch, and uploads."""
     cleanup = clear_studio_cache(WORK_DIR)
-    _clear_agent_context_state()
+    _clear_studio_analysis_state()
     return {"ok": True, **cleanup, "storage": studio_usage(WORK_DIR)}
 
 
@@ -2909,7 +2983,37 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
 def main() -> None:
-    """Run Studio bound to the local machine only."""
+    """Run Studio locally, or require credentials when bound to the network."""
     import uvicorn
 
-    uvicorn.run("satscene.webserver:app", host="127.0.0.1", port=8000)
+    host = os.environ.get("SATSCENE_STUDIO_HOST", "127.0.0.1").strip()
+    if not host:
+        raise RuntimeError("SATSCENE_STUDIO_HOST cannot be empty.")
+    if (
+        not _is_loopback_address(host)
+        or os.environ.get("SATSCENE_STUDIO_REMOTE_AUTH") == "1"
+    ):
+        username = os.environ.get("SATSCENE_STUDIO_USERNAME")
+        password = os.environ.get("SATSCENE_STUDIO_PASSWORD")
+        if bool(username) != bool(password):
+            raise RuntimeError(
+                "Set both SATSCENE_STUDIO_USERNAME and SATSCENE_STUDIO_PASSWORD."
+            )
+        if not username:
+            username = "satscene"
+            password = secrets.token_urlsafe(32)
+            os.environ["SATSCENE_STUDIO_USERNAME"] = username
+            os.environ["SATSCENE_STUDIO_PASSWORD"] = password
+            print(
+                "Generated Studio network login: "
+                f"username={username} password={password}",
+                flush=True,
+            )
+        else:
+            print("Studio network authentication is enabled.", flush=True)
+
+    uvicorn.run(app, host=host, port=8000)
+
+
+if __name__ == "__main__":
+    main()

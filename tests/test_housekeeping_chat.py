@@ -142,24 +142,38 @@ def test_clear_studio_cache_removes_only_managed_outputs(tmp_path):
     (uploads / ".DS_Store").write_bytes(b"metadata")
     nested = uploads / "nested"
     nested.mkdir()
-    (nested / "keep.png").write_bytes(b"keep")
+    (nested / "nested-image.png").write_bytes(b"nested image")
+    (base / "aoi_demo").mkdir()
+    (base / "aoi_demo" / "mixed.tif").write_bytes(b"demo")
+    temporal = base / "temporal_demo" / "urban_growth"
+    temporal.mkdir(parents=True)
+    (temporal / "before.tif").write_bytes(b"before")
+    (temporal / "after.tif").write_bytes(b"after")
+    geodata = base / "geodata" / "session"
+    geodata.mkdir(parents=True)
+    (geodata / "source.geojson").write_text("{}")
+    (geodata / "quicklook.png").write_bytes(b"preview")
     unrelated = base / "notes.txt"
     unrelated.write_text("keep")
 
     result = clear_studio_cache(base)
 
-    assert result["deleted_files"] == 5
-    assert result["deleted_uploads"] == 1
+    assert result["deleted_files"] == 11
+    assert result["deleted_uploads"] == 2
     assert result["freed_mb"] == 0.0
     assert not (base / "aoi" / identifier).exists()
     assert not (base / "tiles" / identifier).exists()
     assert not (base / "aoi" / "aoi_1796320000000.tif").exists()
     assert not (base / "eval_test_123.csv").exists()
     assert not (uploads / "image.png").exists()
+    assert not (nested / "nested-image.png").exists()
     assert (uploads / ".DS_Store").exists()
-    assert (nested / "keep.png").exists()
+    assert nested.is_dir()
+    assert not (base / "aoi_demo").exists()
+    assert not (base / "temporal_demo").exists()
+    assert not (base / "geodata").exists()
     assert unrelated.is_file()
-    assert studio_usage(base)["files"] == 3
+    assert studio_usage(base)["files"] == 2
 
 
 # ----------------------------------------------------------- last session

@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euo pipefail
+
+APP_SUPPORT="$HOME/Library/Application Support/SatScene Studio"
+EXECUTABLE="$APP_SUPPORT/.venv/bin/satscene-studio-desktop"
+if [[ ! -x "$EXECUTABLE" ]]; then
+  osascript -e 'display alert "SatScene Studio is not installed" message "Run Install SatScene Studio.app from the downloaded disk image first."'
+  exit 1
+fi
+
+cd "$APP_SUPPORT/source"
+mkdir -p "$HOME/Library/Logs"
+exec "$EXECUTABLE" >> "$HOME/Library/Logs/SatScene Studio.log" 2>&1

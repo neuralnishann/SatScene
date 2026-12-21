@@ -1,0 +1,47 @@
+name: Windows installer
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-upload:
+    runs-on: windows-2022
+    steps:
+      - name: Check out release source
+        uses: actions/checkout@v4
+
+      - name: Set up Python for the build tools
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install uv and Inno Setup
+        shell: pwsh
+        run: |
+          python -m pip install --require-hashes --no-deps -r requirements-uv.lock
+          choco install innosetup --yes --no-progress
+
+      - name: Build Windows installer
+        shell: pwsh
+        run: ./scripts/build_windows_installer.ps1
+
+      - name: Upload installer to the workflow run
+        uses: actions/upload-artifact@v4
+        with:
+          name: SatSceneStudio-windows-setup
+          path: dist/SatSceneStudio-*-windows-setup.exe
+
+      - name: Attach installer to the GitHub release
+        if: github.event_name == 'release'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          $version = (Select-String -Path pyproject.toml -Pattern '^version = "([^"]+)"$').Matches[0].Groups[1].Value
+          gh release upload $env:RELEASE_TAG "dist/SatSceneStudio-$version-windows-setup.exe"

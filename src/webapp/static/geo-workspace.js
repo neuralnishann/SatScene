@@ -9,6 +9,30 @@
     map: null, layers: {}, base: {}, draw: null, wayback: null,
     projectMap: null, projectBase: {}, projectLayers: {},
     catalogMap: null, catalogBase: {}, catalogFootprints: null, catalogPreview: null,
+    initialZoom: new WeakMap(),
+  };
+  window.SatSceneMaps = {
+    zoom(delta) {
+      const maps = [
+        [GEO.map, "geo-map"],
+        [GEO.projectMap, "project-map"],
+        [GEO.catalogMap, "catalog-map"],
+      ];
+      const active = maps.find(([map, id]) => {
+        const element = document.getElementById(id);
+        return map && element && element.getClientRects().length > 0;
+      })?.[0];
+      if (!active) return false;
+      if (delta === 0) {
+        active.setZoom(GEO.initialZoom.get(active) ?? active.getMinZoom());
+      } else {
+        active.setZoom(Math.max(
+          active.getMinZoom(),
+          Math.min(active.getMaxZoom(), active.getZoom() + Math.sign(delta)),
+        ));
+      }
+      return true;
+    },
   };
   const MAP_TABS = ["area", "compare", "geodata"];
   const LEVEL_ORDER = ["critical", "high", "medium", "info"];
@@ -365,6 +389,7 @@
           preferCanvas: true, zoomControl: true, worldCopyJump: true,
           minZoom: 2, maxZoom: 19,
         }).setView([55.7558, 37.6173], 11);
+        GEO.initialZoom.set(map, map.getZoom());
         GEO.base = {
           imagery: L.tileLayer(
             "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
@@ -408,6 +433,7 @@
           preferCanvas: true, zoomControl: true, worldCopyJump: true,
           minZoom: 2, maxZoom: 19,
         }).setView(center, zoom);
+        GEO.initialZoom.set(map, map.getZoom());
         GEO.projectBase = {
           imagery: L.tileLayer(
             "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
@@ -453,6 +479,7 @@
           preferCanvas: true, zoomControl: true, worldCopyJump: true,
           minZoom: 2, maxZoom: 19,
         }).setView(center || [55.7558, 37.6173], Math.min(zoom, 10));
+        GEO.initialZoom.set(map, map.getZoom());
         GEO.catalogBase = {
           imagery: L.tileLayer(
             "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",

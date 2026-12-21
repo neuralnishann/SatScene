@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -22,6 +23,9 @@ from satscene import webserver
 @pytest.fixture(autouse=True)
 def isolated_cache(tmp_path, monkeypatch):
     """Keep server state, generated files, and sessions isolated per test."""
+    monkeypatch.delenv("SATSCENE_STUDIO_REMOTE_AUTH", raising=False)
+    monkeypatch.delenv("SATSCENE_STUDIO_USERNAME", raising=False)
+    monkeypatch.delenv("SATSCENE_STUDIO_PASSWORD", raising=False)
     saved = dict(webserver._cache)
     webserver._cache.pop("studio_projects", None)
     work_dir = tmp_path / "studio"
@@ -38,7 +42,11 @@ def isolated_cache(tmp_path, monkeypatch):
 
 @pytest.fixture()
 def client():
-    return TestClient(webserver.app, base_url="http://127.0.0.1")
+    return TestClient(
+        webserver.app,
+        base_url="http://127.0.0.1",
+        client=("127.0.0.1", 50000),
+    )
 
 
 def test_webserver_rejects_non_local_host(client):
@@ -46,17 +54,106 @@ def test_webserver_rejects_non_local_host(client):
     assert response.status_code == 400
 
 
+def test_remote_studio_requires_basic_auth(monkeypatch):
+    monkeypatch.setenv("SATSCENE_STUDIO_USERNAME", "studio-user")
+    monkeypatch.setenv("SATSCENE_STUDIO_PASSWORD", "long-test-password")
+    remote_client = TestClient(
+        webserver.app,
+        base_url="http://127.0.0.1",
+        client=("203.0.113.10", 50000),
+    )
+
+    unauthorized = remote_client.get("/api/agent/status")
+    wrong_password = remote_client.get(
+        "/api/agent/status",
+        auth=("studio-user", "wrong-password"),
+    )
+    authorized = remote_client.get(
+        "/api/agent/status",
+        auth=("studio-user", "long-test-password"),
+    )
+
+    assert unauthorized.status_code == 401
+    assert unauthorized.headers["www-authenticate"].startswith("Basic")
+    assert wrong_password.status_code == 401
+    assert authorized.status_code == 200
+
+
+def test_remote_studio_fails_closed_without_auth_configuration(monkeypatch):
+    monkeypatch.delenv("SATSCENE_STUDIO_USERNAME", raising=False)
+    monkeypatch.delenv("SATSCENE_STUDIO_PASSWORD", raising=False)
+    remote_client = TestClient(
+        webserver.app,
+        base_url="http://127.0.0.1",
+        client=("203.0.113.10", 50000),
+    )
+
+    response = remote_client.get("/api/agent/status")
+
+    assert response.status_code == 503
+    assert "SATSCENE_STUDIO_USERNAME" in response.json()["detail"]
+
+
+def test_network_mode_authenticates_loopback_proxy_requests(monkeypatch, client):
+    monkeypatch.setenv("SATSCENE_STUDIO_REMOTE_AUTH", "1")
+    monkeypatch.setenv("SATSCENE_STUDIO_USERNAME", "studio-user")
+    monkeypatch.setenv("SATSCENE_STUDIO_PASSWORD", "long-test-password")
+
+    unauthorized = client.get("/api/agent/status")
+    authorized = client.get(
+        "/api/agent/status",
+        auth=("studio-user", "long-test-password"),
+    )
+
+    assert unauthorized.status_code == 401
+    assert authorized.status_code == 200
+
+
 def test_studio_entrypoint_binds_loopback(monkeypatch):
     import uvicorn
 
+    monkeypatch.delenv("SATSCENE_STUDIO_HOST", raising=False)
     calls = {}
     monkeypatch.setattr(
         uvicorn, "run", lambda app, **kwargs: calls.update(app=app, **kwargs))
 
     webserver.main()
 
+    assert calls["app"] is webserver.app
     assert calls["host"] == "127.0.0.1"
     assert calls["port"] == 8000
+
+
+def test_network_entrypoint_generates_credentials(monkeypatch, capsys):
+    import uvicorn
+
+    monkeypatch.setenv("SATSCENE_STUDIO_HOST", "0.0.0.0")
+    monkeypatch.setenv("SATSCENE_STUDIO_REMOTE_AUTH", "1")
+    monkeypatch.delenv("SATSCENE_STUDIO_USERNAME", raising=False)
+    monkeypatch.delenv("SATSCENE_STUDIO_PASSWORD", raising=False)
+    calls = {}
+    monkeypatch.setattr(
+        uvicorn, "run", lambda app, **kwargs: calls.update(app=app, **kwargs))
+
+    webserver.main()
+
+    password = os.environ["SATSCENE_STUDIO_PASSWORD"]
+    assert calls["host"] == "0.0.0.0"
+    assert calls["port"] == 8000
+    assert len(password) >= 40
+    assert password in capsys.readouterr().out
+
+
+def test_network_entrypoint_rejects_partial_credentials(monkeypatch):
+    import uvicorn
+
+    monkeypatch.setenv("SATSCENE_STUDIO_HOST", "0.0.0.0")
+    monkeypatch.setenv("SATSCENE_STUDIO_USERNAME", "studio-user")
+    monkeypatch.delenv("SATSCENE_STUDIO_PASSWORD", raising=False)
+    monkeypatch.setattr(uvicorn, "run", lambda *_args, **_kwargs: None)
+
+    with pytest.raises(RuntimeError, match="Set both SATSCENE_STUDIO_USERNAME"):
+        webserver.main()
 
 
 def test_place_search_endpoint_returns_selectable_results(monkeypatch, client):
@@ -1003,6 +1100,10 @@ def test_clear_cache_removes_uploads_and_agent_state(client, monkeypatch, tmp_pa
         "active_session": {"tiles": 1},
         "batches": {"batch": []},
         "active_change": {},
+        "active_area": {},
+        "area_preview": "preview.png",
+        "change_composite": "change.png",
+        "active_geodata": {"kind": "raster"},
         "predictor:keep": predictor,
     })
 
@@ -1011,16 +1112,20 @@ def test_clear_cache_removes_uploads_and_agent_state(client, monkeypatch, tmp_pa
     assert response.status_code == 200
     payload = response.json()
     assert payload["ok"] is True
-    assert payload["deleted_files"] == 1
-    assert payload["deleted_uploads"] == 1
+    assert payload["deleted_files"] == 2
+    assert payload["deleted_uploads"] == 2
     assert payload["freed_mb"] == 0.0
-    assert payload["storage"]["files"] == 2
+    assert payload["storage"]["files"] == 1
     assert not image.exists()
     assert finder_metadata.exists()
-    assert nested_file.exists()
+    assert not nested_file.exists()
     assert "active_session" not in webserver._cache
     assert "batches" not in webserver._cache
     assert "active_change" not in webserver._cache
+    assert "active_area" not in webserver._cache
+    assert "area_preview" not in webserver._cache
+    assert "change_composite" not in webserver._cache
+    assert "active_geodata" not in webserver._cache
     assert webserver._cache["predictor:keep"] is predictor
 
 

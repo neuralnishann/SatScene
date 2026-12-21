@@ -1,12 +1,38 @@
 # SatScene on macOS
 
-The full SatScene Studio can run in a browser or inside a native macOS desktop window.
-The native Studio launcher embeds the existing FastAPI interface in the macOS WebKit
-view, so Dashboard, Model Lab, Analysis, Detection, and the Satellite Imagery Analyst
-open in one desktop window without launching Safari or Chrome. The separate
+The full SatScene Studio can run in a browser or inside a native macOS or Windows
+desktop window. The native Studio launcher embeds the existing FastAPI interface in
+the platform web view, so Dashboard, Model Lab, Analysis, Detection, and the Satellite
+Imagery Analyst open in one desktop window without launching Safari or Chrome. The separate
 `satscene.desktop` command remains a compact native Cocoa image-classification tool.
 On Apple Silicon, PyTorch can use MPS and the optional local Qwen model runs through
 MLX. Intel Macs use CPU inference. First-time model downloads require internet access.
+
+## Download the macOS installer
+
+Download the latest [SatScene Studio DMG](https://github.com/neuralnishann/SatScene/releases/latest)
+for your Mac's processor (**arm64** for Apple Silicon or **x86_64** for Intel), open it,
+and double-click the single **Install SatScene Studio.app** icon. The graphical installer
+sets up a private Python 3.12 environment and installs the application packages, then
+creates and opens `~/Applications/SatScene Studio.app`. It uses an existing Python
+runtime when available or downloads one if needed. Administrator access is not required;
+an internet connection is required. Apple Silicon installs MLX; Intel Macs skip MLX.
+The installer downloads the three Model Lab classifier checkpoints from the pinned
+`Zayn/SatScene` Hugging Face revision and validates their checksums, metadata, and
+loadability. On Apple Silicon it also downloads and verifies the Qwen2.5-VL model
+(about 5.6 GB); the Qwen runtime is checked during setup, and the model itself loads
+into memory the first time the local AI agent is used. Keep the Mac connected to the
+internet and allow at least 7 GB of free disk space for the first install. Each step
+shows live progress and a green success indicator; a failed download or verification
+stops installation and is shown in the activity log. Intel Macs install the classifiers
+but skip Qwen because MLX is Apple-Silicon-only. The installer animates the SatScene
+globe while setup runs.
+
+The DMG is currently unsigned and not notarized. If Gatekeeper blocks the installer or
+app, Control-click it, select **Open**, and confirm. To build the disk image locally,
+run `bash scripts/build_macos_dmg.sh` on macOS; it builds for the current Mac's
+architecture. Publishing a GitHub release builds and attaches separate Apple Silicon
+and Intel DMGs.
 
 ## 1. Install Python and project dependencies
 
@@ -17,12 +43,13 @@ python3.11 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
-python -m pip install -e '.[studio,studio-macos,workbench,detection,local-ai]'
+python -m pip install -e '.[studio,studio-desktop,workbench,detection,local-ai]'
 ```
 
 Keep the `.venv` environment active when running SatScene. The `studio-macos` extra
-installs pywebview and its macOS WebKit integration. The `local-ai` extra installs
-MLX / MLX-VLM on supported Apple Silicon environments.
+is retained as a compatibility alias; `studio-desktop` installs pywebview for the
+native macOS or Windows window. The `local-ai` extra installs MLX / MLX-VLM on
+supported Apple Silicon environments.
 
 ## 2. Download the dataset
 
@@ -128,6 +155,13 @@ locally in the same process environment and binds only to `127.0.0.1`; by defaul
 chooses an available port and shuts down when the desktop window closes. Nothing is
 published to the network and no external browser window is opened.
 
+The desktop window also provides native File, Edit, View, and Help menus, plus a
+Preferences panel for appearance and Studio scratch storage. Map views have visible
+zoom controls; `⌘+` / `⌘−` zoom and `⌘0` restores the map's starting zoom. `⌘K`
+opens the command palette, `⌘,` opens Preferences, and `Esc` closes the active dialog.
+The Windows desktop build uses the same menus, controls, and shortcuts with `Ctrl`
+instead of `⌘`.
+
 Optional controls:
 
 ```bash
@@ -135,10 +169,8 @@ satscene-studio-desktop --port 8000 --width 1500 --height 1000
 satscene-studio-desktop --debug
 ```
 
-Use `--debug` only when inspecting the embedded WebKit view. The Studio desktop
-launcher is a native window shell around the existing web frontend, not a separately
-bundled `.app` installer. It must be launched with the repository's Python environment
-and local model assets available.
+Use `--debug` only when inspecting the embedded WebKit view. This command-line launcher is a native window shell around the existing web frontend.
+The downloadable `.app` installer is documented above.
 
 To compare all three saved models on one uploaded image in the browser app, run:
 

@@ -46,6 +46,62 @@
     background: var(--surface-3);
 }
 
+.map-zoom-frame {
+    position: relative;
+}
+
+.map-zoom-controls {
+    position: absolute;
+    right: 12px;
+    bottom: 18px;
+    z-index: 700;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+    background: var(--surface);
+    box-shadow: var(--shadow-md);
+}
+
+.map-zoom-controls button {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    background: transparent;
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 21px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.map-zoom-controls button:last-child {
+    border-bottom: 0;
+    font-size: 11px;
+}
+
+.map-zoom-controls button:hover {
+    background: var(--accent-soft);
+    color: var(--accent-text);
+}
+
+.map-zoom-controls button:focus-visible {
+    position: relative;
+    z-index: 1;
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+
+.map-zoom-controls--stage {
+    right: 14px;
+    bottom: 30px;
+}
+
 .geo-map {
     position: absolute;
     inset: 0;
