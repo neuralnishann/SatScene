@@ -21,6 +21,7 @@ models/
 /runs/geo.duckdb*
 /runs/detector/
 /runs/studio/
+/runs/studio_projects/
 /runs/workbench/
 
 # Local secrets and credentials

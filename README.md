@@ -978,8 +978,9 @@ $$
     \theta\gets(\theta_m,\theta_{\rm head})\text{ from pretrained }m
     \text{ and a 14-class head};\quad\mathcal{H}\gets\varnothing.\\
 \textbf{2.}\quad
-  &Initialize cross-entropy and AdamW }(\eta_0,\lambda\
-    \text{from the run configuration});\quad F^\star\gets-\infty.\\
+  &\text{Initialize cross-entropy loss and AdamW with }
+    (\eta_0,\lambda)\text{ from the run configuration};
+    \quad F^\star\gets-\infty.\\
 \textbf{3.}\quad
   &\textbf{for }t=1,\ldots,E\textbf{ do}\\
 \textbf{4.}\quad
