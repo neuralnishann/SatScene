@@ -182,6 +182,17 @@ class GeoDatabase:
             return None
         return {"id": int(row[0]), "predicted_class": str(row[1])}
 
+    def corrections_for_session(self, session_id: int) -> list[dict[str, Any]]:
+        """Return the append-only analyst review history for session tiles."""
+        rows = self.connection.execute(
+            "SELECT p.tile_col, p.tile_row, c.action, c.true_class, c.note, c.created_at "
+            "FROM corrections c JOIN predictions p ON p.id = c.prediction_id "
+            "WHERE p.session_id = ? ORDER BY c.id", [session_id]
+        ).fetchall()
+        return [{"tile_col": int(col), "tile_row": int(row), "action": action,
+                 "true_class": true_class, "note": note, "created_at": created_at}
+                for col, row, action, true_class, note, created_at in rows]
+
     # --------------------------------------------------------------- reads
     def sessions(self, limit: int = 20) -> list[dict[str, Any]]:
         rows = self.connection.execute(

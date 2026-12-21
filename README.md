@@ -99,7 +99,7 @@ test, all passing).
 | HW2 | SatScene Studio: FastAPI backend, Vue single-page app, enterprise UI, light/dark themes | Done | [`webserver.py`](src/satscene/webserver.py), [`src/webapp/static/`](src/webapp/static/) |
 | HW2 | **Map area**: analyse any area drawn on a satellite map | Done | [`areaintel.py`](src/satscene/areaintel.py), [`geo.py`](src/satscene/geo.py) |
 | HW2 | **Date compare**: pixel change in km² between two dated imagery releases | Done | [`areaintel.py`](src/satscene/areaintel.py) |
-| HW2 | **Object counts**: vehicles, aircraft, ships, storage tanks, courts and pools (YOLO11s-OBB) | Done | [`areaintel.py`](src/satscene/areaintel.py), `models/detectors/` |
+| HW2 | **Object counts**: vehicles, aircraft, ships, storage tanks, courts and pools (YOLO26x-OBB) | Done | [`areaintel.py`](src/satscene/areaintel.py), `models/detectors/` |
 | HW2 | **Geodata**: GeoJSON, Shapefile, KML, GPX, CSV, GeoTIFF/COG; NDVI, NDWI, NDBI | Done | [`geodata.py`](src/satscene/geodata.py) |
 | HW2 | **Flags**: urban, water, vegetation, agriculture, hazard, change and data-quality screening | Done | [`areaintel.py`](src/satscene/areaintel.py) |
 | HW2 | **Ten local AI agents** on Qwen2.5-VL with a deterministic router and grounded tools | Done | [`agents.py`](src/satscene/agents.py), [`agentic.py`](src/satscene/agentic.py) |
@@ -335,7 +335,7 @@ flowchart LR
     subgraph S3["3 · Analyse locally"]
         direction TB
         C1["Tile classification<br/>ConvNeXtV2-Tiny"]
-        C2["Object counts<br/>YOLO11s-OBB"]
+        C2["Object counts<br/>YOLO26x-OBB"]
         C3["Pixel change +<br/>confirmed transitions"]
         C4["Raster / vector<br/>summaries, indices"]
         C5["Area profile<br/>+ severity-ranked flags"]
@@ -575,6 +575,8 @@ flowchart TB
 
 This is a real run on Dubai Marina, comparing the 2021-12-21 Wayback release with
 current imagery, after **Detect change** in *Date compare*:
+This recorded run used the earlier YOLO11s-OBB checkpoint; the current default is
+YOLO26x-OBB.
 
 ```text
 Question  How many ships are there now, and how did that change since the earlier date?
@@ -672,8 +674,8 @@ flowchart LR
 
 | Workflow | What it produces | Endpoint |
 |---|---|---|
-| **Map area** — draw any area and press *Analyze area* | Place name and address; area, width and height; land-cover groups (built-up, vegetation, water & coast, bare & relief) and scene-class shares; a one-paragraph description of what the area is; object counts and densities; class tiles and object outlines on the map; severity-ranked flags with *Show on map*; class GeoTIFF and tiles CSV | `POST /api/area/analyze` |
-| **Date compare** — pick two Esri Wayback dates for the drawn area | Real acquisition date, sensor and resolution of each image; changed share and km²; change types (vegetation loss/gain, new bright surfaces, darkening); before/after/change views on the map; confirmed class transitions; object-count deltas; change flags | `GET /api/wayback/releases`, `POST /api/area/compare` |
+| **Map area** — draw any area and press *Analyze area* | Place name and address; area, width and height; tile-based land-cover groups and scene-class shares; general, urban, coastal, agriculture or hazard profile; source date, sensor and native resolution; source tile-fetch success; classifier confidence summary and low-confidence tile share; accept/correct/reject tile review with notes; reopen recent AOI sessions; object counts and densities; class tiles and object outlines; severity-ranked flags; class and confidence GeoTIFFs, tiles CSV, GeoJSON review history, HTML briefing and JSON run manifest | `POST /api/area/analyze`, `POST /api/sessions/{id}/corrections`, `GET /api/sessions/{id}`, `GET /api/sessions/{id}/geojson` |
+| **Date compare** — pick two Esri Wayback dates for the drawn area | Real acquisition date, sensor and resolution of each image; changed share and km²; change types; candidate bright surfaces and vegetation loss; confirmed transitions into City with confidence and pixel-change evidence; locatable candidate regions and transition tiles; before/after/change views; object-count deltas; run/checkpoint provenance and caveats | `GET /api/wayback/releases`, `POST /api/area/compare` |
 | **Geodata** — drop any vector or raster file | Vector: format, source CRS, feature and geometry counts, total geodesic area and length, largest features, attribute profile, map overlay with popups. Raster: CRS, footprint, pixel size in metres, band roles and statistics, NDVI/NDWI/NDBI or custom index overlay, optional tile classification; *Analyse imagery in this extent* sends the layer's extent to *Map area* | `POST /api/geodata/inspect`, `/api/geodata/index`, `/api/geodata/classify` |
 
 **Method notes and limits**
@@ -686,9 +688,14 @@ flowchart LR
   detected and reported, because Wayback releases often repeat the same capture.
 - *Class transitions.* Tile labels can flip between two renderings of the same place, so
   a transition only counts as confirmed when both dates are above the calibrated
-  confidence threshold **and** at least 5 % of the tile's pixels changed.
-- *Objects.* The detector is a pretrained YOLO11s-OBB model on the DOTA aerial dataset
-  ([`models/detectors/yolo11s-obb.pt`](models/detectors/), AGPL-3.0, downloaded from the
+  confidence threshold **and** the configured minimum share of the tile's pixels changed
+  (5 % by default; adjustable per comparison). Urban growth screening reports confirmed
+  transitions into City separately from candidate bright surfaces and vegetation loss.
+  Brightening may also be bare soil, sand, concrete, a lighter roof or illumination
+  change; it is not proof of construction. These are tile-level screening signals, not
+  parcel or building verification.
+- *Objects.* The detector is a pretrained YOLO26x-OBB model on the DOTA aerial dataset
+  ([`models/detectors/yolo26x-obb.pt`](models/detectors/), AGPL-3.0, downloaded from the
   Ultralytics releases). Counts are model detections, not a verified census; small
   vehicles need ≤1.6 m pixels, so the tool re-fetches small areas at up to zoom 19 and
   flags coarse imagery.
@@ -1601,7 +1608,7 @@ future model changes on a fresh, independent test set.
 - **Domain shift:** the scene classifier was trained on 1,000 dataset images. On web map
   imagery it mislabels some scenes (open sea as *Forest*), so area class shares are
   indicative and are flagged when confidence is low.
-- **Object counts:** the YOLO11s-OBB detector is pretrained on DOTA, not fine-tuned for
+- **Object counts:** the YOLO26x-OBB detector is pretrained on DOTA, not fine-tuned for
   this project. Its counts are detections, not a census; small vehicles need pixels of
   1.6 m or finer, and larger areas are counted at coarser resolution.
 - **Change detection:** two Wayback releases can differ in sensor, season, sun angle and
@@ -1839,7 +1846,7 @@ one classifier:
 | --- | --- | --- |
 | Scene classification | ConvNeXtV2-Tiny, SwinV2-Tiny, DINOv2 ViT-S/14 | Checkpoints under `runs/<run>/best_model.pth`; the registry exposes these runs to Studio, Workbench, and CLI. |
 | Object detection | Project-trained YOLO scene detector | `runs/detector/scene/weights/best.pt`; separate from image-level classification and requires the `detection` extra. |
-| Object counting on map areas | YOLO11s-OBB pretrained on DOTA (AGPL-3.0) | `models/detectors/yolo11s-obb.pt`; counts vehicles, aircraft, ships, storage tanks, courts and pools in Map area and Date compare. Requires the `detection` extra. |
+| Object counting on map areas | YOLO26x-OBB pretrained on DOTA (AGPL-3.0) | `models/detectors/yolo26x-obb.pt`; counts vehicles, aircraft, ships, storage tanks, courts and pools in Map area and Date compare. Requires the `detection` extra. |
 | Local vision-language assistant | Qwen2.5-VL-7B-Instruct, 4-bit MLX format | `models/qwen2.5-vl-7b-instruct-4bit/`; serves all ten agent roles (§1.3–§1.4) on Apple Silicon. It is not a classifier or a validated segmentation model. |
 
 `docker compose up --build` builds a Linux/Python 3.12 CPU image, starts the
@@ -1872,10 +1879,10 @@ Download the local model assets once (both go under the Git-ignored `models/` fo
 # Local Qwen agent weights (about 5.6 GB) into models/qwen2.5-vl-7b-instruct-4bit/
 python -c "from satscene.agentic import load_local_config, download_local_model; download_local_model(load_local_config())"
 
-# Object-counting detector (YOLO11s-OBB, DOTA, AGPL-3.0) into models/detectors/
+# Object-counting detector (YOLO26x-OBB, DOTA, AGPL-3.0) into models/detectors/
 mkdir -p models/detectors
-curl -L -o models/detectors/yolo11s-obb.pt \
-  https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11s-obb.pt
+curl -L --fail -o models/detectors/yolo26x-obb.pt \
+  https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo26x-obb.pt
 ```
 
 Install the optional application dependencies before launching locally:
@@ -1999,7 +2006,7 @@ uv pip compile pyproject.toml requirements-docker.in --extra studio \
   `local-ai` extra in the Studio environment, then restart Studio.
 - **"No model weights at models/…".** Download the Qwen weights (see *Runtime model
   assets*).
-- **"object-detection weights not found".** Download `yolo11s-obb.pt` into
+- **"object-detection weights not found".** Download `yolo26x-obb.pt` into
   `models/detectors/`, or turn off *Count objects*.
 - **The page still shows an old interface after an update.** Static assets are
   versioned, so a reload is enough; restart the Studio server after code changes.
@@ -2036,7 +2043,7 @@ uv pip compile pyproject.toml requirements-docker.in --extra studio \
 | `notebooks/` | Three-model comparison workflow |
 | `runs/` | Classifier runs, separate YOLO detector weights, diagnostics, Studio database, and local outputs; see [`runs/README.md`](runs/README.md) |
 | `data/` | Downloaded dataset, kept locally and ignored by Git |
-| `models/` | Local Qwen2.5-VL-7B 4-bit MLX agent weights and `detectors/yolo11s-obb.pt`; ignored by Git and not used as classifiers |
+| `models/` | Local Qwen2.5-VL-7B 4-bit MLX agent weights and `detectors/yolo26x-obb.pt`; ignored by Git and not used as classifiers |
 | `scripts/figures/` | Reproducible plotting and figure-generation utilities |
 | `results/legacy/` | Older unseeded notebook run; see [`results/README.md`](results/README.md) |
 | `iodata/` | Sample input and historical test-output example |

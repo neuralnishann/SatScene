@@ -322,6 +322,9 @@ def api_dashboard() -> dict[str, Any]:
     db = _db()
     runs = [record for record in list_models("runs")
             if "error" not in record and record.get("validation")]
+    sessions = db.sessions(limit=8)
+    for session in sessions:
+        session["map_area"] = Path(session.get("raster") or "").parent.name.startswith("area_")
     return {
         "kpis": {
             "runs": len(runs),
@@ -338,7 +341,7 @@ def api_dashboard() -> dict[str, Any]:
              "balanced": record["validation"].get("balanced_accuracy")}
             for record in runs
         ],
-        "sessions": db.sessions(limit=8),
+        "sessions": sessions,
         "class_counts": db.class_counts(),
     }
 
@@ -367,6 +370,13 @@ def api_session_geojson(session_id: int) -> dict[str, Any]:
         except (ValueError, RuntimeError, CRSError) as error:
             raise HTTPException(
                 422, f"Could not convert session coordinates to EPSG:4326: {error}") from error
+    review_history: dict[tuple[int, int], list[dict[str, Any]]] = {}
+    for review in _db().corrections_for_session(session_id):
+        key = (review["tile_col"], review["tile_row"])
+        review_history.setdefault(key, []).append({
+            "action": review["action"], "true_class": review["true_class"],
+            "note": review["note"], "created_at": review["created_at"],
+        })
     features = [{
         "type": "Feature",
         "geometry": {"type": "Point", "coordinates": [lon, lat]},
@@ -376,9 +386,78 @@ def api_session_geojson(session_id: int) -> dict[str, Any]:
             "predicted_class": row["predicted_class"],
             "confidence": round(float(row["confidence"]), 4),
             "low_confidence": bool(row.get("low_confidence")),
+            "review_history": review_history.get((int(row["col"]), int(row["row"])), []),
         },
     } for row, lon, lat in zip(tile_rows, xs, ys)]
     return {"type": "FeatureCollection", "features": features}
+
+
+@app.get("/api/sessions/{session_id}")
+def api_session_detail(session_id: int) -> dict[str, Any]:
+    """Reopen a saved Map Area session with its current analyst review history."""
+    try:
+        session = _db().session_summary(session_id)
+    except ValueError as error:
+        raise HTTPException(404, str(error)) from error
+    summary = session["summary"]
+    area = summary.get("area")
+    raster_path = Path(summary.get("raster") or "")
+    is_map_area = (summary.get("analysis_type") == "map_area"
+                   or raster_path.parent.name.startswith("area_"))
+    if not is_map_area:
+        raise HTTPException(422, "This saved session is not a reopenable Map Area analysis.")
+    if not isinstance(area, dict):
+        from satscene import areaintel
+
+        bbox = (summary.get("provenance") or {}).get("bounds") or summary.get("bounds")
+        if not bbox or len(bbox) != 4:
+            raise HTTPException(422, "The saved Map Area session is missing its extent.")
+        measures = _check_bbox(*bbox)
+        profile = areaintel.land_cover_profile(summary.get("per_class") or {}, summary.get("tiles"))
+        quality = _aoi_quality_summary(
+            summary.get("tile_rows") or [], summary.get("provenance") or {},
+            float(summary.get("low_confidence_threshold", 0.5)))
+        area = {
+            "id": raster_path.parent.name, "bbox": list(bbox), "measures": measures,
+            "place": None, "profile": profile,
+            "description": areaintel.describe_area(profile),
+            "objects": None, "flags": areaintel.area_flags(summary, area_km2=measures["area_km2"]),
+            "profile_analysis": None, "quality": quality,
+            "imagery": {"source": (summary.get("provenance") or {}).get("source", "Saved imagery"),
+                        "zoom": (summary.get("provenance") or {}).get("zoom"),
+                        "gsd_m": (summary.get("provenance") or {}).get("native_gsd_m")},
+        }
+    quality = summary.get("quality") or area.get("quality")
+    reviews: dict[tuple[int, int], list[dict[str, Any]]] = {}
+    for review in _db().corrections_for_session(session_id):
+        key = (review["tile_col"], review["tile_row"])
+        reviews.setdefault(key, []).append(review)
+    tile_rows = []
+    for row in summary.get("tile_rows") or []:
+        history = reviews.get((int(row.get("col", -1)), int(row.get("row", -1))), [])
+        latest = history[-1] if history else None
+        tile_rows.append({**row, "review_action": latest["action"] if latest else None,
+                          "true_class": latest["true_class"] if latest else None,
+                          "review_history": history})
+    outputs = summary.get("outputs") or {}
+    downloads = {}
+    for name, value in outputs.items():
+        if not isinstance(value, str):
+            continue
+        path = Path(value).resolve()
+        if WORK_DIR.resolve() in path.parents and path.is_file():
+            downloads[name] = _artifact_url(path)
+    return {
+        "session_id": session_id,
+        "run": session["run"],
+        "summary": {key: summary.get(key) for key in (
+            "raster", "crs", "width", "height", "tiles", "tile_size", "stride",
+            "bounds", "resolution", "per_class", "class_names", "location", "model_name")},
+        "quality": quality,
+        "area": area,
+        "tile_rows": tile_rows,
+        "downloads": downloads,
+    }
 
 
 @app.post("/api/sessions/{session_id}/corrections")
@@ -770,6 +849,42 @@ def _prune_aoi_outputs(keep: int, protect: Path) -> None:
     prune_studio(WORK_DIR, keep_aoi=keep, protect=[protect])
 
 
+def _aoi_quality_summary(tile_rows: list[dict[str, Any]], provenance: dict[str, Any],
+                         confidence_threshold: float) -> dict[str, Any]:
+    """Build transparent source-fetch and model-confidence diagnostics for an AOI."""
+    scores = [float(row["confidence"]) for row in tile_rows
+              if row.get("confidence") is not None and np.isfinite(float(row["confidence"]))]
+    count = len(tile_rows)
+    low_confidence = sum(bool(row.get("low_confidence")) for row in tile_rows)
+    fetched = int(provenance.get("tiles_fetched", 0) or 0)
+    failed = int(provenance.get("tiles_failed", 0) or 0)
+    requested = fetched + failed
+    fetch_status = "not_reported" if requested == 0 else ("complete" if failed == 0 else "partial")
+    return {
+        "source_tile_fetch": {
+            "status": fetch_status,
+            "fetched": fetched if requested else None,
+            "failed": failed if requested else None,
+            "requested": requested if requested else None,
+            "success_share": round(fetched / requested, 4) if requested else None,
+            "scope": "source XYZ tile request success; this is not per-pixel valid-data coverage",
+        },
+        "classifier": {
+            "threshold": confidence_threshold,
+            "tiles": count,
+            "mean_confidence": round(float(np.mean(scores)), 4) if scores else None,
+            "median_confidence": round(float(np.median(scores)), 4) if scores else None,
+            "min_confidence": round(min(scores), 4) if scores else None,
+            "max_confidence": round(max(scores), 4) if scores else None,
+            "low_confidence_tiles": low_confidence,
+            "low_confidence_share": round(low_confidence / count, 4) if count else None,
+            "tiles_at_or_above_threshold": count - low_confidence,
+        },
+        "native_gsd_m": provenance.get("native_gsd_m"),
+        "classification_basis": "equal-weight tile predictions; overlapping tiles may be counted more than once",
+    }
+
+
 def _artifact_url(path: str | Path) -> str:
     relative = Path(path).resolve().relative_to(WORK_DIR.resolve()).as_posix()
     return "/api/artifact?path=" + urllib.parse.quote(relative)
@@ -795,7 +910,7 @@ def _tile_bounds_wgs84(raster_path: Path, tile_rows: list[dict[str, Any]]) -> No
 def _classify_aoi(raster_path: Path, run_name: str, predictor: ScenePredictor,
                   aoi_id: str, tile_size: int, stride: int,
                   location_name: str | None,
-                  provenance: dict[str, Any]) -> dict[str, Any]:
+                  provenance: dict[str, Any], persist_session: bool = True) -> dict[str, Any]:
     """Classify an AOI raster, write its products and make it the active session."""
     import rasterio
     from rasterio.errors import RasterioError
@@ -825,10 +940,12 @@ def _classify_aoi(raster_path: Path, run_name: str, predictor: ScenePredictor,
     summary["model_name"] = predictor.record["model_name"]
     summary["location"] = location_name
     summary["low_confidence_threshold"] = predictor.low_confidence
+    summary["quality"] = _aoi_quality_summary(
+        summary["tile_rows"], provenance, predictor.low_confidence)
     summary["provenance"] = {
         key: provenance[key]
         for key in ("source", "attribution", "synthetic", "tiles_fetched",
-                    "tiles_failed", "bounds")
+                    "tiles_failed", "bounds", "zoom", "native_gsd_m")
         if key in provenance
     }
     preview = output_dir / "preview.png"
@@ -846,7 +963,7 @@ def _classify_aoi(raster_path: Path, run_name: str, predictor: ScenePredictor,
         encoding="utf-8",
     )
     summary["outputs"]["briefing_html"] = str(briefing_path)
-    session_id = _db().save_session(summary)
+    session_id = _db().save_session(summary) if persist_session else None
     # the agent now answers about this area of interest
     _cache["active_session"] = summary
     _cache.pop("active_change", None)
@@ -861,7 +978,9 @@ def _classify_aoi(raster_path: Path, run_name: str, predictor: ScenePredictor,
         "run": run_name,
         "summary": {key: summary[key] for key in (
             "raster", "crs", "width", "height", "tiles", "tile_size",
-            "stride", "bounds", "resolution", "per_class", "class_names", "location")},
+            "stride", "bounds", "resolution", "per_class", "class_names", "location",
+            "model_name", "quality")},
+        "quality": summary["quality"],
         "briefing": briefing,
         "provenance": provenance,
         "preview_url": url(preview),
@@ -1317,7 +1436,12 @@ def api_chat_stream(
     stops the generation.
     """
     turns = _chat_history(history)
-    run_name = _resolve_run(run)
+    try:
+        run_name = _resolve_run(run)
+    except HTTPException as error:
+        if error.status_code != 409:
+            raise
+        run_name = None
     def sse() -> Iterator[str]:
         started = time.perf_counter()
         cancel = threading.Event()
@@ -1521,7 +1645,12 @@ def api_chat(
     agent: str = Form("auto"),
 ) -> dict[str, Any]:
     """Agent chat in one response (the UI uses the streaming route)."""
-    run_name = _resolve_run(run)
+    try:
+        run_name = _resolve_run(run)
+    except HTTPException as error:
+        if error.status_code != 409:
+            raise
+        run_name = None
     runner = _local_runner_or_503()
     session = ChatSession(_local_chat_fn(), _toolkit(runner, run_name=run_name),
                           is_vlm=runner.model_type == "vlm")
@@ -1803,13 +1932,16 @@ def api_area_analyze(
     east: float = Form(...), north: float = Form(...),
     run: str = Form("auto"), tile_size: int = Form(224), stride: int = Form(224),
     release: str = Form("latest"), count_objects: bool = Form(True),
-    location: str | None = Form(None),
+    location: str | None = Form(None), analysis_profile: str = Form("general"),
 ) -> dict[str, Any]:
     """Classify, describe, geocode, count objects and flag a drawn map area."""
     from satscene import areaintel
+    from satscene.usecases import USE_CASES, build_insight
 
     if not 32 <= tile_size <= 512 or not 1 <= stride <= tile_size:
         raise HTTPException(422, "Tile size must be 32–512 and stride no larger than it.")
+    if analysis_profile != "general" and analysis_profile not in USE_CASES:
+        raise HTTPException(422, f"Unknown analysis profile: {analysis_profile}")
     bbox = (float(west), float(south), float(east), float(north))
     measures = _check_bbox(*bbox)
     imagery = _imagery_for(release)
@@ -1824,7 +1956,7 @@ def api_area_analyze(
         or f"{center_lat:.5f}, {center_lon:.5f}"
     provenance["location"] = location_name
     result = _classify_aoi(Path(provenance["path"]), run_name, predictor, aoi_id,
-                           tile_size, stride, location_name, provenance)
+                           tile_size, stride, location_name, provenance, persist_session=False)
     summary = _cache["active_session"]
     capture = None
     if imagery.get("release"):
@@ -1836,11 +1968,16 @@ def api_area_analyze(
     profile = areaintel.land_cover_profile(summary["per_class"], summary["tiles"])
     flags = areaintel.area_flags(summary, objects=objects if objects and not objects.get("error") else None,
                                  area_km2=measures["area_km2"])
+    profile_analysis = (build_insight(summary["tile_rows"], analysis_profile,
+                                      threshold=predictor.low_confidence)
+                        if analysis_profile != "general" else None)
     area = {
         "id": aoi_id, "bbox": list(bbox), "measures": measures, "place": place,
         "profile": profile,
         "description": areaintel.describe_area(profile, place, objects),
         "objects": objects, "flags": flags,
+        "profile_analysis": profile_analysis,
+        "quality": summary["quality"],
         "imagery": {"source": imagery["label"], "zoom": provenance["zoom"],
                     "gsd_m": provenance.get("native_gsd_m"),
                     "date": imagery.get("date"), "capture": capture,
@@ -1850,7 +1987,55 @@ def api_area_analyze(
     _cache["active_area"] = area
     _cache["area_preview"] = str(preview)
     _cache.pop("change_composite", None)
-    summary["area"] = {k: area[k] for k in ("bbox", "measures", "place", "description")}
+    summary["analysis_type"] = "map_area"
+    summary["analysis_profile"] = analysis_profile
+    summary["profile_analysis"] = profile_analysis
+    summary["area"] = {
+        key: area[key] for key in (
+            "id", "bbox", "measures", "place", "profile", "description",
+            "flags", "profile_analysis", "quality", "imagery")
+    }
+    summary["area"]["objects"] = (
+        {key: objects.get(key) for key in (
+            "count", "class_counts", "density_per_km2", "gsd_m",
+            "reliable_resolution", "resolution_note", "error")}
+        if objects else None)
+    output_dir = Path(summary["outputs"]["classes"]).parent
+    manifest_path = output_dir / "run_manifest.json"
+    summary["outputs"]["manifest"] = str(manifest_path)
+    session_id = _db().save_session(summary)
+    manifest = {
+        "schema": "satscene.aoi-run-manifest/v1",
+        "session_id": session_id,
+        "analysis_type": "map_area",
+        "inputs": {
+            "bbox_wgs84": list(bbox),
+            "area_km2": measures["area_km2"],
+            "imagery": area["imagery"],
+            "source_fetch_quality": summary["quality"]["source_tile_fetch"],
+        },
+        "model": {"run": run_name, "name": predictor.record["model_name"],
+                  "confidence_threshold": predictor.low_confidence},
+        "parameters": {"tile_size_px": tile_size, "stride_px": stride,
+                       "analysis_profile": analysis_profile},
+        "results": {"land_cover_profile": profile, "quality": summary["quality"],
+                    "objects": ({key: objects.get(key) for key in (
+                        "count", "class_counts", "density_per_km2", "gsd_m",
+                        "reliable_resolution", "resolution_note", "error")}
+                                if objects else None),
+                    "flags": flags,
+                    "profile_analysis": profile_analysis},
+        "artifacts": {
+            name: Path(path).name for name, path in summary["outputs"].items()
+            if name != "manifest" and isinstance(path, str)
+        },
+    }
+    manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False, default=str),
+                             encoding="utf-8")
+    result["session_id"] = session_id
+    result["profile_analysis"] = profile_analysis
+    result["downloads"]["manifest"] = _artifact_url(manifest_path)
+    _cache["active_session"] = summary
     public_objects = None
     if objects:
         public_objects = {k: v for k, v in objects.items()}
@@ -1881,13 +2066,80 @@ def _transitions(before_summary: dict[str, Any], after_summary: dict[str, Any]):
         for (a, b), n in sorted(transitions.items(), key=lambda item: (-item[1], item[0]))]
 
 
+def _urban_growth_screening(tile_rows: list[dict[str, Any]], pixel: dict[str, Any]) -> dict[str, Any]:
+    """Summarize urban-change signals without presenting image cues as ground truth.
+
+    RGB brightening and vegetation loss are screening candidates. A transition
+    into ``City`` is kept as a separate, classifier-supported evidence stream.
+    """
+    city_rows = [row for row in tile_rows
+                 if row.get("class_changed") and row.get("predicted_class") == "City"]
+    confirmed = [row for row in city_rows if row.get("change_confirmed")]
+    unconfirmed = [row for row in city_rows if not row.get("change_confirmed")]
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for row in confirmed:
+        grouped.setdefault(str(row.get("before_class") or "Unknown"), []).append(row)
+    transitions = []
+    for before_class, rows in sorted(grouped.items(), key=lambda item: (-len(item[1]), item[0])):
+        transitions.append({
+            "before_class": before_class,
+            "after_class": "City",
+            "tiles": len(rows),
+            "mean_confidence": round(sum(float(row.get("confidence", 0)) for row in rows) / len(rows), 4),
+            "mean_pixel_change_share": round(sum(float(row.get("pixel_change_share", 0)) for row in rows) / len(rows), 4),
+        })
+
+    types = pixel.get("types") or {}
+    areas = pixel.get("types_km2") or {}
+    bright_key = "brightening (construction / bare soil)"
+    bright_share = float(types.get(bright_key, 0) or 0)
+    vegetation_loss_share = float(types.get("vegetation_loss", 0) or 0)
+    bright_area = areas.get(bright_key)
+    vegetation_loss_area = areas.get("vegetation_loss")
+    examples = sorted(confirmed, key=lambda row: (
+        float(row.get("pixel_change_share", 0)) * float(row.get("confidence", 0)),
+        float(row.get("pixel_change_share", 0))), reverse=True)[:8]
+    evaluated = max(len(tile_rows), 1)
+    low_confidence = sum(bool(row.get("low_confidence") or row.get("before_low_confidence"))
+                         for row in tile_rows)
+    has_signal = bool(confirmed or unconfirmed or bright_share > 0 or vegetation_loss_share > 0)
+    return {
+        "status": "screening_evidence" if has_signal else "no_signal_detected",
+        "scope": "two-date RGB screening; candidate signals require review",
+        "candidate_bright_surface_share": round(bright_share, 4),
+        "candidate_bright_surface_km2": bright_area,
+        "candidate_vegetation_loss_share": round(vegetation_loss_share, 4),
+        "candidate_vegetation_loss_km2": vegetation_loss_area,
+        "evaluated_tiles": len(tile_rows),
+        "confirmed_city_transition_tiles": len(confirmed),
+        "unconfirmed_city_transition_tiles": len(unconfirmed),
+        "city_transition_share_of_tiles": round(len(confirmed) / evaluated, 4),
+        "mean_city_transition_confidence": (round(sum(float(row.get("confidence", 0)) for row in confirmed)
+                                                    / len(confirmed), 4) if confirmed else None),
+        "low_confidence_tile_share": round(low_confidence / evaluated, 4),
+        "city_transitions": transitions,
+        "city_transition_examples": [{
+            "before_class": row.get("before_class"), "after_class": "City",
+            "confidence": round(float(row.get("confidence", 0)), 4),
+            "before_confidence": round(float(row.get("before_confidence", 0)), 4),
+            "pixel_change_share": round(float(row.get("pixel_change_share", 0)), 4),
+            "bbox": row.get("bbox"),
+        } for row in examples],
+        "caveats": [
+            "Brightening can indicate bare soil, sand, concrete, a lighter roof, or illumination change; it does not prove construction.",
+            "Vegetation loss can reflect construction, seasonal change, or image conditions.",
+            "City transitions are tile-level scene-classifier evidence, not building footprints or parcel-level verification.",
+        ],
+    }
+
+
 @app.post("/api/area/compare")
 def api_area_compare(
     west: float = Form(...), south: float = Form(...),
     east: float = Form(...), north: float = Form(...),
     before_release: str = Form(...), after_release: str = Form("latest"),
     run: str = Form("auto"), tile_size: int = Form(224), stride: int = Form(224),
-    count_objects: bool = Form(True),
+    count_objects: bool = Form(True), minimum_pixel_change: float = Form(0.05),
 ) -> dict[str, Any]:
     """Two dates of one drawn area: classes, pixel change, objects and flags."""
     from satscene import areaintel
@@ -1897,6 +2149,8 @@ def api_area_compare(
         raise HTTPException(422, "Choose two different imagery dates.")
     if not 32 <= tile_size <= 512 or not 1 <= stride <= tile_size:
         raise HTTPException(422, "Tile size must be 32–512 and stride no larger than it.")
+    if not 0 <= minimum_pixel_change <= 1:
+        raise HTTPException(422, "Minimum pixel change must be between 0 and 1.")
     bbox = (float(west), float(south), float(east), float(north))
     measures = _check_bbox(*bbox)
     before_img, after_img = _imagery_for(before_release), _imagery_for(after_release)
@@ -1934,13 +2188,14 @@ def api_area_compare(
         row["change_confirmed"] = bool(
             row["class_changed"] and not row.get("low_confidence")
             and not row.get("before_low_confidence")
-            and row.get("pixel_change_share", 0) >= 0.05)
+            and row.get("pixel_change_share", 0) >= minimum_pixel_change)
         if row["change_confirmed"]:
             key = (row["before_class"], row["predicted_class"])
             confirmed[key] = confirmed.get(key, 0) + 1
     confirmed_transitions = [
         {"before_class": a, "after_class": b, "tiles": n}
         for (a, b), n in sorted(confirmed.items(), key=lambda item: (-item[1], item[0]))]
+    urban_growth = _urban_growth_screening(tile_rows, pixel)
     center_lon, center_lat = measures["centroid"]
     dates = {}
     for key, img in (("before", before_img), ("after", after_img)):
@@ -1948,6 +2203,24 @@ def api_area_compare(
                    if img.get("release") else None)
         dates[key] = {"label": img["label"], "release_date": img.get("date"),
                       "capture": capture}
+    transition_rule = (
+        "confirmed = both dates above the checkpoint confidence threshold and "
+        f"at least {minimum_pixel_change:.0%} of the tile's pixels changed")
+    urban_growth["provenance"] = {
+        "comparison_id": compare_id,
+        "checkpoint": run_name,
+        "model": predictor.record["model_name"],
+        "bbox": list(bbox),
+        "area_km2": measures["area_km2"],
+        "tile_size_px": tile_size,
+        "stride_px": stride,
+        "before_release": before_img.get("date") or before_img["label"],
+        "after_release": after_img.get("date") or after_img["label"],
+        "change_method": pixel.get("method"),
+        "city_transition_rule": transition_rule,
+        "checkpoint_confidence_threshold": predictor.low_confidence,
+        "minimum_pixel_change_share": minimum_pixel_change,
+    }
     objects_before = objects_after = None
     if count_objects:
         objects_before = _count_objects(bbox, before_img, before_path, measures, work,
@@ -1972,8 +2245,8 @@ def api_area_compare(
         "tile_transitions": transitions,
         "confirmed_tile_changes": sum(t["tiles"] for t in confirmed_transitions),
         "confirmed_transitions": confirmed_transitions,
-        "transition_rule": "confirmed = both dates above the confidence threshold and "
-                           "at least 5% of the tile's pixels changed",
+        "urban_growth": urban_growth,
+        "transition_rule": transition_rule,
     }
     place = areaintel.reverse_geocode(center_lat, center_lon)
     review_summary = {**after_summary, "tile_rows": tile_rows, "comparison": comparison,
@@ -2006,6 +2279,7 @@ def api_area_compare(
     return {
         "session_id": session_id, "run": run_name, "bbox": list(bbox), "measures": measures,
         "place": place, "dates": dates, "comparison": comparison, "pixel_change": public_pixel,
+        "urban_growth": urban_growth,
         "objects_before": objects_before, "objects_after": objects_after,
         "object_changes": object_changes, "flags": flags, "tile_rows": tile_rows,
         "before": {"per_class": before_summary["per_class"], "tiles": before_summary["tiles"]},

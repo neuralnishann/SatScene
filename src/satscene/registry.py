@@ -140,7 +140,10 @@ def auto_select_run(runs_dir: str | Path = RUNS_DIRNAME,
     candidates = [record for record in list_models(runs_dir)
                   if "error" not in record and record.get("validation")]
     if not candidates:
-        raise FileNotFoundError("No runs with recorded validation metrics found")
+        raise FileNotFoundError(
+            f"No usable model checkpoints found under {runs_dir}; each run needs "
+            f"a {CHECKPOINT_NAME} file alongside its recorded validation metrics"
+        )
     if purpose != "general":
         raise ValueError(f"Unknown auto-selection purpose: {purpose!r}")
 
