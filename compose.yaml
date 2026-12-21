@@ -20,4 +20,6 @@ services:
     init: true
     environment:
       PYTHONUNBUFFERED: "1"
+      SATSCENE_STUDIO_USERNAME: ${SATSCENE_STUDIO_USERNAME:-}
+      SATSCENE_STUDIO_PASSWORD: ${SATSCENE_STUDIO_PASSWORD:-}
     restart: unless-stopped

@@ -1,16 +1,18 @@
-"""Launch the full SatScene Studio inside a native macOS desktop window.
+"""Launch the full SatScene Studio inside a native desktop window.
 
 The existing FastAPI application is served on a private loopback socket and
-rendered by pywebview's native macOS WebKit host. No external browser is opened.
+rendered by pywebview. No external browser is opened.
 """
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import socket
 import sys
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -53,7 +55,7 @@ def start_studio_server(
     except ImportError as error:
         raise RuntimeError(
             "Studio dependencies are missing. Install with "
-            "`python -m pip install -e '.[studio,studio-macos]'`."
+            "`python -m pip install -e '.[studio,studio-desktop]'`."
         ) from error
 
     port = int(listener.getsockname()[1])
@@ -104,9 +106,42 @@ def stop_studio_server(server: Any, thread: threading.Thread, timeout: float = 8
         thread.join(timeout=max(float(timeout), 0.1))
 
 
+def build_native_menu(
+    webview_api: Any,
+    dispatch: Callable[[str], None],
+) -> list[Any]:
+    """Create the shared application menus for macOS and Windows."""
+    shortcut = "⌘" if sys.platform == "darwin" else "Ctrl+"
+    plus_shortcut = "⌘+" if sys.platform == "darwin" else "Ctrl+Plus"
+    menu = webview_api.menu
+    action = menu.MenuAction
+    separator = menu.MenuSeparator
+    return [
+        menu.Menu("File", [action("Clear Studio Cache", lambda: dispatch("clear-cache"))]),
+        menu.Menu(
+            "Edit",
+            [
+                action("Preferences", lambda: dispatch("settings")),
+                action("Toggle Appearance", lambda: dispatch("appearance")),
+                separator(),
+                action(f"Command Palette ({shortcut}K)", lambda: dispatch("palette")),
+            ],
+        ),
+        menu.Menu(
+            "View",
+            [
+                action(f"Zoom In ({plus_shortcut})", lambda: dispatch("zoom-in")),
+                action(f"Zoom Out ({shortcut}-)", lambda: dispatch("zoom-out")),
+                action(f"Reset Map Zoom ({shortcut}0)", lambda: dispatch("zoom-reset")),
+            ],
+        ),
+        menu.Menu("Help", [action("Keyboard Shortcuts", lambda: dispatch("settings"))]),
+    ]
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Run the full SatScene Studio in a native macOS window."
+        description="Run the full SatScene Studio in a native desktop window."
     )
     parser.add_argument(
         "--port",
@@ -129,17 +164,19 @@ def launch_studio_window(
     debug: bool = False,
     webview_api: Any | None = None,
 ) -> None:
-    """Show the FastAPI Studio app in a native macOS WebKit window."""
-    if sys.platform != "darwin":
-        raise RuntimeError("The native SatScene Studio window is available on macOS only.")
+    """Show the FastAPI Studio app in a native platform web view."""
+    if sys.platform not in {"darwin", "win32"}:
+        raise RuntimeError(
+            "The native SatScene Studio window is available on macOS and Windows only."
+        )
 
     if webview_api is None:
         try:
             import webview as webview_api
         except ImportError as error:
             raise RuntimeError(
-                "The native macOS window dependency is missing. Install with "
-                "`python -m pip install -e '.[studio,studio-macos]'`."
+                "The native desktop window dependency is missing. Install with "
+                "`python -m pip install -e '.[studio,studio-desktop]'`."
             ) from error
 
     listener = create_loopback_listener(port)
@@ -149,6 +186,16 @@ def launch_studio_window(
         server, thread = start_studio_server(app, listener)
         actual_port = int(listener.getsockname()[1])
         url = f"http://{LOOPBACK}:{actual_port}/"
+        window_ref = []
+
+        def dispatch_native_command(command: str) -> None:
+            if not window_ref:
+                raise RuntimeError("SatScene Studio is not ready to receive menu commands.")
+            payload = json.dumps(command)
+            window_ref[0].evaluate_js(
+                "window.dispatchEvent(new CustomEvent('satscene:menu-command', "
+                f"{{ detail: {payload} }}));"
+            )
 
         window = webview_api.create_window(
             "SatScene Studio",
@@ -159,16 +206,18 @@ def launch_studio_window(
             background_color="#0b1220",
             text_select=True,
             confirm_close=True,
+            menu=build_native_menu(webview_api, dispatch_native_command),
         )
+        window_ref.append(window)
 
         def on_window_closed(*_args) -> None:
             if server is not None:
                 server.should_exit = True
 
         window.events.closed += on_window_closed
-        print("SatScene Studio is running in its native macOS window.")
+        print("SatScene Studio is running in its native desktop window.")
         print(f"Private local service: {url}")
-        # On macOS pywebview selects its native Cocoa/WebKit backend automatically.
+        # pywebview selects the platform-native WebKit or WebView2 backend.
         webview_api.start(debug=bool(debug))
     finally:
         stop_studio_server(server, thread)
@@ -180,8 +229,8 @@ def launch_studio_window(
 
 def main(argv: list[str] | None = None) -> None:
     """CLI entry point. Run from any directory using the project environment."""
-    if sys.platform != "darwin":
-        raise SystemExit("satscene-studio-desktop requires macOS.")
+    if sys.platform not in {"darwin", "win32"}:
+        raise SystemExit("satscene-studio-desktop requires macOS or Windows.")
 
     args = build_parser().parse_args(argv)
     if not 0 <= args.port <= 65535:

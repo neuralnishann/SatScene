@@ -16,12 +16,12 @@
     })();
   </script>
   <title>SatScene Studio</title>
-  <link id="app-favicon" rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=1.4.6">
+  <link id="app-favicon" rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=1.4.7">
   <link rel="stylesheet" href="/static/css/base.css?v=1.4.6">
-  <link rel="stylesheet" href="/static/css/components.css?v=1.4.8">
+  <link rel="stylesheet" href="/static/css/components.css?v=1.4.9">
   <link rel="stylesheet" href="/static/css/views.css?v=1.4.6">
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
-  <link rel="stylesheet" href="/static/css/geo.css?v=1.6.1">
+  <link rel="stylesheet" href="/static/css/geo.css?v=1.6.2">
 </head>
 
 <body>
@@ -64,6 +64,10 @@
     </symbol>
     <symbol id="i-plus" viewBox="0 0 24 24">
       <path d="M12 5v14M5 12h14" />
+    </symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24">
+      <path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z" />
+      <path d="m19.4 15 .1.1 1 1.7-1.7 2.9-2-.5a7.8 7.8 0 0 1-1.4.8l-.5 2h-3.4l-.5-2a7.8 7.8 0 0 1-1.4-.8l-2 .5-1.7-2.9 1-1.7a7.8 7.8 0 0 1 0-1.7l-1-1.7 1.7-2.9 2 .5a7.8 7.8 0 0 1 1.4-.8l.5-2h3.4l.5 2a7.8 7.8 0 0 1 1.4.8l2-.5 1.7 2.9-1 1.7a7.8 7.8 0 0 1 0 1.7Z" />
     </symbol>
     <symbol id="i-menu" viewBox="0 0 24 24">
       <path d="M4 7h16M4 12h16M4 17h10" />
@@ -303,13 +307,17 @@
             <svg class="icon"><use :href="appearance === 'dark' ? '#i-sun' : '#i-moon'" /></svg>
             <span class="theme-toggle-label">{{ appearance === 'dark' ? 'Light mode' : 'Dark mode' }}</span>
           </button>
+          <button class="icon-btn preferences-trigger" type="button" @click="openPreferences()"
+            aria-label="Open preferences" title="Preferences (Command or Control + comma)">
+            <svg class="icon"><use href="#i-settings" /></svg>
+          </button>
           <button class="btn btn-ghost palette-trigger" type="button" @click="openPalette()"
             aria-label="Open command palette">
             <svg class="icon icon--sm">
               <use href="#i-search" />
             </svg>
             <span class="palette-trigger-label">Command</span>
-            <kbd>⌘K</kbd>
+            <kbd>⌘/Ctrl K</kbd>
           </button>
         </header>
 
@@ -458,7 +466,7 @@
                   <div class="row" style="margin-top:12px">
                     <button class="btn btn-danger btn-sm"
                       :disabled="cacheClearBusy || liveBusy || evalBusy || aoiBusy || comparisonBusy || aoiReviewBusy || aoiTileBusy || chatBusy"
-                      title="Clear temporary Studio outputs, uploads, live results and agent context"
+                      title="Clear Studio scratch files, cached demos, uploads, live results and agent context"
                       @click="clearLiveCache()">
                       <svg class="icon icon--sm">
                         <use href="#i-trash" />
@@ -607,7 +615,14 @@
                         <button class="btn btn-sm" type="button" @click="fitProjectLayers()">Zoom to layers</button>
                       </div>
                     </div>
-                    <div id="project-map" class="project-map"></div>
+                    <div class="map-zoom-frame">
+                      <div id="project-map" class="project-map"></div>
+                      <div class="map-zoom-controls" role="group" aria-label="Project map zoom">
+                        <button type="button" @click="zoomMap(1)" aria-label="Zoom in">+</button>
+                        <button type="button" @click="zoomMap(-1)" aria-label="Zoom out">−</button>
+                        <button type="button" @click="zoomMap(0)" aria-label="Reset map zoom">1:1</button>
+                      </div>
+                    </div>
                   </section>
                 </div>
               </div>
@@ -689,7 +704,14 @@
                     <option value="imagery">Satellite</option><option value="streets">Streets</option>
                   </select>
                 </div>
-                <div id="catalog-map" class="catalog-map"></div>
+                <div class="map-zoom-frame">
+                  <div id="catalog-map" class="catalog-map"></div>
+                  <div class="map-zoom-controls" role="group" aria-label="Catalog map zoom">
+                    <button type="button" @click="zoomMap(1)" aria-label="Zoom in">+</button>
+                    <button type="button" @click="zoomMap(-1)" aria-label="Zoom out">−</button>
+                    <button type="button" @click="zoomMap(0)" aria-label="Reset map zoom">1:1</button>
+                  </div>
+                </div>
                 <p class="status-text" role="status" v-if="catalogStatus">{{ catalogStatus }}</p>
               </section>
             </div>
@@ -1939,6 +1961,11 @@
 
               <section class="map-stage">
                 <div id="geo-map" class="geo-map" :class="{ 'is-drawing': mapDrawing }"></div>
+                <div class="map-zoom-controls map-zoom-controls--stage" role="group" aria-label="Map zoom">
+                  <button type="button" @click="zoomMap(1)" aria-label="Zoom in">+</button>
+                  <button type="button" @click="zoomMap(-1)" aria-label="Zoom out">−</button>
+                  <button type="button" @click="zoomMap(0)" aria-label="Reset map zoom">1:1</button>
+                </div>
                 <div class="map-toolbar">
                   <div class="segmented segmented--map" role="group" aria-label="Basemap">
                     <button type="button" :class="{ 'is-active': mapBasemap === 'imagery' }" @click="mapBasemap = 'imagery'">Satellite</button>
@@ -2809,6 +2836,52 @@
         </main>
       </div>
 
+      <!-- ───────────── preferences ───────────── -->
+      <div v-if="preferencesOpen" class="preferences-backdrop" @click.self="closePreferences()"
+        @keydown.esc="closePreferences()" role="dialog" aria-modal="true" aria-labelledby="preferences-title">
+        <section class="preferences-panel">
+          <header class="preferences-header">
+            <div>
+              <p class="kicker">SatScene Studio</p>
+              <h2 id="preferences-title">Preferences</h2>
+            </div>
+            <button class="icon-btn" type="button" @click="closePreferences()" aria-label="Close preferences">×</button>
+          </header>
+          <section class="preferences-section">
+            <h3>Appearance</h3>
+            <p class="field-hint">Choose how SatScene Studio looks on this device.</p>
+            <div class="preferences-choice" role="group" aria-label="Appearance">
+              <button type="button" :class="{ 'is-active': appearance === 'dark' }"
+                @click="setAppearance('dark')">Dark</button>
+              <button type="button" :class="{ 'is-active': appearance === 'light' }"
+                @click="setAppearance('light')">Light</button>
+            </div>
+          </section>
+          <section class="preferences-section">
+            <h3>Studio scratch</h3>
+            <p class="field-hint">
+              {{ studioStorage ? studioStorage.total_mb + ' MB · ' + studioStorage.files + ' files' : 'Storage usage unavailable' }}
+            </p>
+            <button class="btn btn-danger btn-sm" type="button"
+              :disabled="cacheClearBusy || liveBusy || evalBusy || aoiBusy || comparisonBusy || aoiReviewBusy || aoiTileBusy || chatBusy"
+              @click="clearLiveCache()">Clear Studio cache</button>
+            <p class="field-hint" role="status" v-if="cacheClearStatus || studioStorageStatus">
+              {{ cacheClearStatus || studioStorageStatus }}
+            </p>
+          </section>
+          <section class="preferences-section">
+            <h3>Keyboard shortcuts</h3>
+            <dl class="shortcut-list">
+              <div><dt>Command palette</dt><dd><kbd>⌘/Ctrl</kbd> <kbd>K</kbd></dd></div>
+              <div><dt>Preferences</dt><dd><kbd>⌘/Ctrl</kbd> <kbd>,</kbd></dd></div>
+              <div><dt>Zoom in / out</dt><dd><kbd>⌘/Ctrl</kbd> <kbd>+</kbd> / <kbd>−</kbd></dd></div>
+              <div><dt>Reset map zoom</dt><dd><kbd>⌘/Ctrl</kbd> <kbd>0</kbd></dd></div>
+              <div><dt>Close dialog</dt><dd><kbd>Esc</kbd></dd></div>
+            </dl>
+          </section>
+        </section>
+      </div>
+
       <!-- ───────────── command palette ───────────── -->
       <div v-if="paletteOpen" class="palette-backdrop" @click.self="closePalette()" role="dialog" aria-modal="true"
         aria-label="Command palette">
@@ -2941,8 +3014,8 @@
   <script src="/static/vendor/vue.global.prod.js"></script>
   <script src="/static/vendor/chart.umd.min.js"></script>
   <script src="/static/vendor/leaflet/leaflet.js"></script>
-  <script src="/static/geo-workspace.js?v=1.6.3"></script>
-  <script src="/static/app.js?v=1.6.0"></script>
+  <script src="/static/geo-workspace.js?v=1.6.4"></script>
+  <script src="/static/app.js?v=1.6.1"></script>
 </body>
 
 </html>

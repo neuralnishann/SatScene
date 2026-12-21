@@ -193,7 +193,7 @@ def prune_studio(
 
 
 def clear_studio_cache(base: Path) -> dict[str, Any]:
-    """Delete generated Studio outputs and uploaded files, not saved model data."""
+    """Delete Studio scratch files and uploads, but not saved model data."""
     base = Path(base)
     if not base.is_dir() or base.is_symlink():
         return {
@@ -223,9 +223,14 @@ def clear_studio_cache(base: Path) -> dict[str, Any]:
             if path.is_file() and not path.is_symlink()
         )
 
+    for category in ("aoi_demo", "temporal_demo", "geodata"):
+        directory = base / category
+        if directory.is_dir() and not directory.is_symlink():
+            removed.append(directory)
+
     upload_dir = base / "uploads"
     uploads = (
-        [path for path in upload_dir.iterdir()
+        [path for path in upload_dir.rglob("*")
          if path.is_file() and not path.is_symlink() and path.name != ".DS_Store"]
         if upload_dir.is_dir() and not upload_dir.is_symlink()
         else []

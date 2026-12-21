@@ -243,6 +243,7 @@ createApp({
       railOpen: loadRailOpen(),
       paletteOpen: false,
       paletteQuery: "",
+      preferencesOpen: false,
       toasts: [],
       toastSeq: 0,
       dashboardRuns: [],
@@ -815,6 +816,11 @@ createApp({
           hint: "temporary files", icon: "trash",
           perform: () => this.clearLiveCache(),
         },
+        {
+          id: "preferences", group: "Action", label: "Open preferences",
+          hint: "appearance and shortcuts", icon: "settings",
+          perform: () => this.openPreferences(),
+        },
       );
       for (const run of this.runs) {
         actions.push({
@@ -933,8 +939,8 @@ createApp({
       const favicon = document.getElementById("app-favicon");
       if (favicon) {
         favicon.href = this.appearance === "light"
-          ? "/static/favicon-light.svg?v=1.2.1"
-          : "/static/favicon.svg?v=1.2.1";
+          ? "/static/favicon-light.svg?v=1.2.2"
+          : "/static/favicon.svg?v=1.2.2";
       }
       if (persist) {
         try {
@@ -1017,6 +1023,7 @@ createApp({
       this.view = "lab";
     },
     openPalette() {
+      this.preferencesOpen = false;
       this.paletteOpen = true;
       this.paletteQuery = "";
       nextTick(() => this.$refs?.paletteInput?.focus());
@@ -1024,6 +1031,30 @@ createApp({
     closePalette() {
       this.paletteOpen = false;
       this.paletteQuery = "";
+    },
+    openPreferences() {
+      this.closePalette();
+      this.preferencesOpen = true;
+    },
+    closePreferences() {
+      this.preferencesOpen = false;
+    },
+    zoomMap(delta) {
+      if (!window.SatSceneMaps?.zoom(delta)) {
+        this.pushToast("Open a map workspace before using map zoom.", "info");
+      }
+    },
+    onNativeMenuCommand(event) {
+      const commands = {
+        settings: () => this.openPreferences(),
+        appearance: () => this.toggleAppearance(),
+        palette: () => this.openPalette(),
+        "clear-cache": () => this.clearLiveCache(),
+        "zoom-in": () => this.zoomMap(1),
+        "zoom-out": () => this.zoomMap(-1),
+        "zoom-reset": () => this.zoomMap(0),
+      };
+      commands[event.detail]?.();
     },
     runPaletteAction(action) {
       if (!action || typeof action.perform !== "function") return;
@@ -1058,7 +1089,31 @@ createApp({
         else this.openPalette();
         return;
       }
-      if (event.key === "Escape" && this.paletteOpen) this.closePalette();
+      if ((event.metaKey || event.ctrlKey) && event.key === ",") {
+        event.preventDefault();
+        this.openPreferences();
+        return;
+      }
+      if (event.key === "Escape") {
+        if (this.paletteOpen) this.closePalette();
+        if (this.preferencesOpen) this.closePreferences();
+        return;
+      }
+      const target = event.target;
+      const isEditing = target && (
+        target.matches?.("input, textarea, select") || target.isContentEditable
+      );
+      if (isEditing || !(event.metaKey || event.ctrlKey)) return;
+      if (event.key === "+" || event.key === "=") {
+        event.preventDefault();
+        this.zoomMap(1);
+      } else if (event.key === "-") {
+        event.preventDefault();
+        this.zoomMap(-1);
+      } else if (event.key === "0") {
+        event.preventDefault();
+        this.zoomMap(0);
+      }
     },
     barWidth(value) {
       const number = Number(value);
@@ -2347,8 +2402,9 @@ createApp({
         this.comparisonBusy || this.aoiReviewBusy || this.aoiTileBusy || this.chatBusy) return;
       const confirmed = window.confirm(
         "Delete Studio's temporary files: AOI GeoTIFFs, previews, reports, CSV exports, " +
-        "and uploaded files? Saved sessions, the database, and model runs remain, but " +
-        "downloads and image links to deleted files will stop working.",
+        "cached demo imagery, GeoData files, and uploaded files? Saved sessions, the " +
+        "database, and model runs remain; demo imagery can be regenerated. Downloads " +
+        "and image links to deleted files will stop working.",
       );
       if (!confirmed) return;
       this.cacheClearBusy = true;
@@ -2395,6 +2451,7 @@ createApp({
   async mounted() {
     this.setAppearance(this.appearance, false);
     window.addEventListener("keydown", this.onGlobalKeydown);
+    window.addEventListener("satscene:menu-command", this.onNativeMenuCommand);
     await Promise.all([
       this.loadDashboard(), this.loadAgentStatus(), this.loadStudioStorage(),
       this.loadAgents(),
@@ -2411,6 +2468,7 @@ createApp({
   },
   beforeUnmount() {
     window.removeEventListener("keydown", this.onGlobalKeydown);
+    window.removeEventListener("satscene:menu-command", this.onNativeMenuCommand);
   },
   updated() {
     this.scrollChatsToBottom();

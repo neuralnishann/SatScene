@@ -1,6 +1,44 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="12" fill="#202020"/>
-  <circle cx="32" cy="32" r="19" fill="none" stroke="#8ba8c4" stroke-width="3"/>
-  <path d="M13 32h38M32 13c7 7 7 31 0 38M32 13c-7 7-7 31 0 38" fill="none" stroke="#8ba8c4" stroke-width="2" opacity="0.85"/>
-  <circle cx="32" cy="32" r="4" fill="#83aa92"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#081b31"/>
+      <stop offset="1" stop-color="#123f55"/>
+    </linearGradient>
+    <linearGradient id="ocean" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#38c9d2"/>
+      <stop offset="1" stop-color="#176da0"/>
+    </linearGradient>
+    <linearGradient id="orbit" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#78f0cb"/>
+      <stop offset="0.55" stop-color="#d8fff1"/>
+      <stop offset="1" stop-color="#ffd27b"/>
+    </linearGradient>
+    <clipPath id="globe">
+      <circle cx="512" cy="512" r="294"/>
+    </clipPath>
+  </defs>
+  <rect x="20" y="20" width="984" height="984" rx="226" fill="url(#background)"/>
+  <rect x="22" y="22" width="980" height="980" rx="224" fill="none" stroke="#d7f5ff" stroke-opacity=".14" stroke-width="4"/>
+  <circle cx="512" cy="512" r="294" fill="url(#ocean)"/>
+  <g clip-path="url(#globe)" fill="none" stroke="#c7ffff" stroke-opacity=".42" stroke-width="8">
+    <ellipse cx="512" cy="512" rx="294" ry="104"/>
+    <ellipse cx="512" cy="512" rx="294" ry="208"/>
+    <ellipse cx="512" cy="512" rx="112" ry="294"/>
+    <ellipse cx="512" cy="512" rx="218" ry="294"/>
+    <path d="M218 512h588"/>
+  </g>
+  <g clip-path="url(#globe)" fill="#a8e7ae">
+    <path d="M259 340l40-61 70-32 58 16 27 43-26 35-58 5-27 31-48 5-21 39-41-12-17-35 22-34-18-32z"/>
+    <path d="M368 438l49-15 35 27 14 50-25 43-8 59-33 53-32-37-4-58-31-43 5-52-28-19z"/>
+    <path d="M479 345l48-33 46 12 23-22 60 13 40-20 66 36 20 39-41 24-45-14-35 31-49-12-20 38-42-10-19-41-31 6-33-24-48 8-29-25z"/>
+    <path d="M565 448l44-32 53 12 32 42-17 49-36 25-16 66-34 47-31-28 4-66-30-45 8-39-29-31z"/>
+    <path d="M727 584l45-17 38 22-9 39-48 18-31-23z"/>
+    <path d="M290 602l39-16 33 23-13 37-45 6-28-23z"/>
+  </g>
+  <ellipse cx="512" cy="512" rx="430" ry="164" transform="rotate(-28 512 512)" fill="none" stroke="url(#orbit)" stroke-width="17"/>
+  <g transform="translate(866 311) rotate(-28)">
+    <path d="M-50-17h-24v34h24M50-17h24v34H50" fill="#64d9da" stroke="#e5fff7" stroke-width="6" stroke-linejoin="round"/>
+    <path d="M-28 0h56" stroke="#fff1c7" stroke-width="9" stroke-linecap="round"/>
+    <rect x="-13" y="-13" width="26" height="26" rx="5" fill="#ffd27b" stroke="#fff7df" stroke-width="5"/>
+  </g>
 </svg>

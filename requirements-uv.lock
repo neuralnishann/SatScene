@@ -1,0 +1,5 @@
+# Pinned uv 0.14.0 wheels, verified against PyPI SHA-256 metadata.
+uv==0.14.0 \
+    --hash=sha256:278b26679b8213678e50c675d44fe374086ae4451c10503021fba1745af1317f \
+    --hash=sha256:facb765f1064d5831935155ff350e181a691aeb57671edac3df03e4fc19c43ee \
+    --hash=sha256:bf2aa77b0798ddc74520593c4a89f37deca603761eec08a792587a934f42ecb3

@@ -1,4 +1,4 @@
-"""Shared labels and color tokens for the browser and native macOS interfaces."""
+"""Shared labels and color tokens for the browser and native desktop interfaces."""
 
 UI_COLORS = {
     "page": "#f4f7fb",

@@ -1,6 +1,10 @@
 /paper/
 .DS_Store
+Thumbs.db
+Desktop.ini
 .venv/
+venv/
+env/
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -28,11 +32,30 @@ models/
 .env
 .env.*
 !.env.example
+*.env
 **/secrets.toml
+**/secrets.yaml
+**/secrets.yml
+**/secrets.json
+**/credentials.json
+**/*credentials*.json
+**/kaggle.json
+**/service-account*.json
+.aws/
+.ssh/
+.kaggle/
 *.pem
 *.key
 *.p12
 *.pfx
+*.crt
+*.cer
+*.der
+*.csr
+*.p8
+*.mobileprovision
+*.jks
+*.keystore
 
 # Local tooling, caches, and generated artifacts
 .idea/

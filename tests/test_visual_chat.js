@@ -9,6 +9,12 @@ globalThis.document = {
   visibilityState: "visible", getElementById() { return null; },
   documentElement: { dataset: {}, style: {} },
 };
+const zoomCommands = [];
+globalThis.window = {
+  SatSceneMaps: { zoom(delta) { zoomCommands.push(delta); return true; } },
+  addEventListener() {},
+  removeEventListener() {},
+};
 globalThis.requestAnimationFrame = callback => callback();
 globalThis.URL = { createObjectURL: file => `blob:${file.name}`, revokeObjectURL() {} };
 globalThis.AbortController = class { constructor() { this.signal = {}; } abort() {} };
@@ -164,6 +170,22 @@ async function run() {
   options.watch.view.call(app, "analyze");
   assert(chartRenders.join(",") === "live,eval",
     "showing analysis must redraw existing charts after the panel becomes visible");
+  const keyEvent = (key, overrides = {}) => ({
+    key, metaKey: false, ctrlKey: true, target: {}, preventDefault() { this.prevented = true; },
+    ...overrides,
+  });
+  app.preferencesOpen = false;
+  app.onGlobalKeydown(keyEvent(","));
+  assert(app.preferencesOpen, "Control+, must open preferences");
+  app.onGlobalKeydown(keyEvent("=", { shiftKey: true }));
+  assert(zoomCommands.at(-1) === 1, "Control+plus must zoom in");
+  const priorZoomCount = zoomCommands.length;
+  app.onGlobalKeydown(keyEvent("-", { target: { matches: selector => selector.includes("input") } }));
+  assert(zoomCommands.length === priorZoomCount, "zoom shortcuts must not intercept text entry");
+  app.onNativeMenuCommand({ detail: "zoom-out" });
+  assert(zoomCommands.at(-1) === -1, "native menu zoom actions must reach the map controller");
+  app.onGlobalKeydown(keyEvent("Escape"));
+  assert(!app.preferencesOpen, "Escape must close preferences");
   print("visual chat frontend checks passed");
   print("Test262:AsyncTestComplete");
 }
