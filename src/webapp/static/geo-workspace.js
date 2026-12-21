@@ -97,6 +97,12 @@
         areaBusy: false,
         areaStatus: "",
         areaResult: null,
+        areaAnalysisProfile: "general",
+        areaReviewTile: null,
+        areaReviewClass: "",
+        areaReviewNote: "",
+        areaReviewStatus: "",
+        areaReviewBusy: false,
         areaCountObjects: true,
         areaTileSize: 224,
         areaShowTiles: true,
@@ -111,10 +117,12 @@
         compareResult: null,
         compareView: "change",
         compareCountObjects: true,
+        compareMinChangePercent: 5,
         changeOpacity: 0.85,
         compareShowRegions: true,
         compareShowPixels: true,
         compareShowTiles: false,
+        compareCityTilesOnly: false,
         compareRegionType: "all",
         compareSelectedRegion: null,
         compareSwipe: 50,
@@ -167,6 +175,13 @@
         const shares = this.areaResult?.area?.profile?.class_shares || {};
         return Object.entries(shares).slice(0, 8).map(([name, share]) => ({ name, share }));
       },
+      areaInsightMetricRows() {
+        const metrics = this.areaResult?.area?.profile_analysis?.metrics || {};
+        return Object.entries(metrics)
+          .filter(([name, value]) => name.endsWith("_share") && value > 0)
+          .slice(-8)
+          .map(([name, value]) => ({ name: name.replace(/_/g, " "), value }));
+      },
       areaObjectRows() {
         const objects = this.areaResult?.area?.objects;
         if (!objects || !objects.class_counts) return [];
@@ -176,6 +191,9 @@
           color: OBJECT_GROUP_COLORS[OBJECT_GROUP_OF[name]] || "#3fbf86",
         }));
       },
+      areaReviewClassOptions() {
+        return this.areaResult?.summary?.class_names || [];
+      },
       compareTypeRows() {
         const pixel = this.compareResult?.pixel_change;
         if (!pixel) return [];
@@ -184,6 +202,12 @@
           name, share, km2: km2[name], color: CHANGE_TYPE_COLORS[name] || "#8c96a8",
           label: name.replace("_", " "),
         }));
+      },
+      compareUrbanCandidateRegions() {
+        return (this.compareResult?.pixel_change?.regions || [])
+          .filter(region => region.likely_real !== false
+            && ["brightening", "vegetation_loss"].includes(region.type))
+          .slice(0, 6);
       },
       compareObjectChange() {
         return (this.compareResult?.object_changes || []).reduce((sum, row) => sum + row.change, 0);
@@ -244,6 +268,7 @@
       compareShowRegions() { this.refreshMapOverlays(); },
       compareShowPixels() { this.refreshMapOverlays(); },
       compareShowTiles() { this.refreshMapOverlays(); },
+      compareCityTilesOnly() { this.refreshMapOverlays(); },
       compareRegionType() { this.refreshMapOverlays(); },
       compareSwipe() { this.updateSwipeClip(); },
       changeOpacity(value) {
@@ -434,31 +459,43 @@
         if (tab === "compare") this.drawCompareOverlays();
         if (tab === "geodata") this.drawGeodataOverlays();
       },
-      tilePopup(tile) {
+      tilePopup(tile, reviewable = false) {
         const alternatives = (tile.top_k || []).slice(1, 3)
           .map(([name, score]) => `${escape(name)} ${(score * 100).toFixed(0)}%`).join(" · ");
+        const review = tile.review_action
+          ? `<div class="map-pop-dim">Analyst review: ${escape(tile.review_action)}`
+            + `${tile.true_class ? ` → ${escape(tile.true_class)}` : ""}</div>` : "";
         const before = tile.before_class && tile.before_class !== tile.predicted_class
           ? `<div>Before: <b>${escape(tile.before_class)}</b></div>` : "";
         const change = tile.pixel_change_share != null
           ? `<div>Pixel change: ${(tile.pixel_change_share * 100).toFixed(0)}%</div>` : "";
         return `<div class="map-pop"><b>${escape(tile.predicted_class)}</b> · ${(tile.confidence * 100).toFixed(0)}%`
           + `${tile.low_confidence ? ' <span class="map-pop-flag">review</span>' : ""}`
-          + `${before}${change}${alternatives ? `<div class="map-pop-dim">Alternatives: ${alternatives}</div>` : ""}`
-          + `<div class="map-pop-dim">${tile.center_y.toFixed(5)}, ${tile.center_x.toFixed(5)}</div></div>`;
+          + `${before}${change}${review}${alternatives ? `<div class="map-pop-dim">Alternatives: ${alternatives}</div>` : ""}`
+          + `<div class="map-pop-dim">${tile.center_y.toFixed(5)}, ${tile.center_x.toFixed(5)}</div>`
+          + (reviewable ? '<button type="button" class="map-pop-action" data-review-tile>Review this tile</button>' : "")
+          + "</div>";
       },
-      tileLayer(tiles, opacity, highlightChanged = false) {
+      tileLayer(tiles, opacity, highlightChanged = false, onReviewTile = null) {
         const group = L.layerGroup();
         for (const tile of tiles) {
           if (!tile.bbox) continue;
           const changed = highlightChanged && tile.change_confirmed;
-          L.rectangle(latLngBounds(tile.bbox), {
+          const rectangle = L.rectangle(latLngBounds(tile.bbox), {
             color: changed ? "#e5534b" : (highlightChanged ? "rgba(255,255,255,0.35)"
               : (tile.low_confidence ? "#f5a623" : this.colorFor(tile.predicted_class))),
             weight: changed ? 2.5 : (highlightChanged ? 0.5 : (tile.low_confidence ? 1.5 : 0.6)),
             dashArray: tile.low_confidence && !changed && !highlightChanged ? "4 3" : null,
             fillColor: this.colorFor(tile.predicted_class),
             fillOpacity: highlightChanged ? (changed ? 0.12 : 0) : opacity,
-          }).bindPopup(this.tilePopup(tile)).addTo(group);
+          }).bindPopup(this.tilePopup(tile, Boolean(onReviewTile)));
+          if (onReviewTile) {
+            rectangle.on("popupopen", event => {
+              event.popup.getElement()?.querySelector("[data-review-tile]")
+                ?.addEventListener("click", () => onReviewTile(tile), { once: true });
+            });
+          }
+          rectangle.addTo(group);
         }
         return group;
       },
@@ -476,7 +513,8 @@
         const result = this.areaResult;
         if (!result) return;
         if (this.areaShowTiles) {
-          GEO.layers.tiles = this.tileLayer(result.tile_rows || [], this.areaTileOpacity).addTo(GEO.map);
+          GEO.layers.tiles = this.tileLayer(result.tile_rows || [], this.areaTileOpacity, false,
+            tile => this.selectAreaReviewTile(tile)).addTo(GEO.map);
         }
         if (this.areaShowObjects && result.area?.objects?.detections?.length) {
           GEO.layers.objects = this.objectLayer(result.area.objects).addTo(GEO.map);
@@ -510,7 +548,10 @@
               { opacity: this.changeOpacity }).addTo(GEO.map);
           }
           if (this.compareShowTiles) {
-            GEO.layers.changedTiles = this.tileLayer(result.tile_rows || [], 0, true).addTo(GEO.map);
+            const tiles = this.compareCityTilesOnly
+              ? (result.tile_rows || []).filter(tile => tile.change_confirmed && tile.predicted_class === "City")
+              : (result.tile_rows || []);
+            GEO.layers.changedTiles = this.tileLayer(tiles, 0, true).addTo(GEO.map);
           }
         }
         if (this.compareShowRegions && this.compareRegions.length) {
@@ -592,6 +633,19 @@
         GEO.map.fitBounds([[s - padY, w - padX], [n + padY, e + padX]], { maxZoom: 18, duration: 0.6 });
         this.$nextTick(() => GEO.regionLayers?.[region.id]?.openPopup());
       },
+      focusCompareTile(tile) {
+        if (!GEO.map || !tile?.bbox) return;
+        this.compareView = "change";
+        this.compareShowTiles = true;
+        this.compareCityTilesOnly = true;
+        const [west, south, east, north] = tile.bbox;
+        GEO.map.fitBounds([[south, west], [north, east]], { maxZoom: 17, duration: 0.6 });
+      },
+      showCityTransitionsOnMap() {
+        this.compareView = "change";
+        this.compareShowTiles = true;
+        this.compareCityTilesOnly = true;
+      },
       askAboutRegion(region) {
         GEO.map?.closePopup();
         this.askAreaAgent(`What changed in change region #${region.id} (${region.label}) between the two `
@@ -669,9 +723,12 @@
         form.append("tile_size", String(this.areaTileSize));
         form.append("stride", String(this.areaTileSize));
         form.append("count_objects", this.areaCountObjects ? "true" : "false");
+        form.append("analysis_profile", this.areaAnalysisProfile);
         try {
           const result = await fetchJson("/api/area/analyze", { method: "POST", body: form });
           this.areaResult = result;
+          this.areaReviewTile = null;
+          this.areaReviewStatus = "";
           this.areaStatus = "";
           this.refreshMapOverlays();
           this.fitResultBounds(result.area.bbox);
@@ -683,6 +740,73 @@
           this.pushToast(`Area analysis failed: ${error.message}`, "error");
         } finally {
           this.areaBusy = false;
+        }
+      },
+      async openSavedArea(sessionId) {
+        try {
+          const result = await fetchJson(`/api/sessions/${sessionId}`);
+          this.view = "analyze";
+          this.analysisSubView = "area";
+          this.areaResult = result;
+          this.areaReviewTile = null;
+          this.areaReviewStatus = "";
+          this.areaShowTiles = true;
+          this.areaShowObjects = true;
+          const [west, south, east, north] = result.area.bbox;
+          this.mapBbox = { w: west, s: south, e: east, n: north };
+          await this.$nextTick();
+          this.ensureMap();
+          this.refreshMapOverlays();
+          this.fitResultBounds(result.area.bbox);
+          this.pushToast(`Opened saved Map Area session #${sessionId}`, "ok");
+        } catch (error) {
+          this.pushToast(`Could not open saved Map Area session: ${error.message}`, "error");
+        }
+      },
+      selectAreaReviewTile(tile) {
+        this.areaReviewTile = { ...tile };
+        this.areaReviewClass = tile.predicted_class;
+        this.areaReviewNote = "";
+        this.areaReviewStatus = tile.review_action
+          ? `Saved review action: ${tile.review_action}` : "";
+      },
+      async saveAreaTileReview(action) {
+        const tile = this.areaReviewTile;
+        const sessionId = this.areaResult?.session_id;
+        if (!tile || !sessionId || this.areaReviewBusy) return;
+        const payload = {
+          tile_col: tile.col,
+          tile_row: tile.row,
+          action,
+          note: this.areaReviewNote.trim() || null,
+        };
+        if (action === "correct") payload.true_class = this.areaReviewClass;
+        this.areaReviewBusy = true;
+        this.areaReviewStatus = "Saving tile review…";
+        try {
+          const saved = await fetchJson(`/api/sessions/${sessionId}/corrections`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          const reviewHistory = [...(tile.review_history || []), {
+            action: saved.action, true_class: saved.true_class, note: payload.note,
+          }];
+          this.areaReviewTile = { ...tile, review_action: saved.action,
+            true_class: saved.true_class, review_history: reviewHistory };
+          const tileRows = this.areaResult.tile_rows.map(row =>
+            row.col === tile.col && row.row === tile.row
+              ? { ...row, review_action: saved.action, true_class: saved.true_class,
+                review_history: reviewHistory }
+              : row);
+          this.areaResult = { ...this.areaResult, tile_rows: tileRows };
+          this.areaReviewStatus = `Saved ${saved.action} review for ${saved.predicted_class}`
+            + (saved.true_class ? ` → ${saved.true_class}` : "") + ".";
+          this.pushToast(`Tile review saved · ${saved.action}`, "ok");
+        } catch (error) {
+          this.areaReviewStatus = `Could not save tile review: ${error.message}`;
+        } finally {
+          this.areaReviewBusy = false;
         }
       },
       askAreaAgent(question) {
@@ -740,11 +864,13 @@
         form.append("tile_size", String(this.areaTileSize));
         form.append("stride", String(this.areaTileSize));
         form.append("count_objects", this.compareCountObjects ? "true" : "false");
+        form.append("minimum_pixel_change", String(this.compareMinChangePercent / 100));
         try {
           const result = await fetchJson("/api/area/compare", { method: "POST", body: form });
           this.compareResult = result;
           this.compareSelectedRegion = null;
           this.compareRegionType = "all";
+          this.compareCityTilesOnly = false;
           this.compareView = "change";
           this.compareStatus = "";
           this.refreshMapOverlays();
@@ -764,6 +890,7 @@
         this.compareResult = null;
         this.compareSelectedRegion = null;
         this.compareRegionType = "all";
+        this.compareCityTilesOnly = false;
         this.refreshMapOverlays();
       },
       // ------------------------------------------------------------ geodata

@@ -1436,6 +1436,68 @@ input[type="file"] {
     height: 210px;
 }
 
+.lab-history-card {
+    min-width: 0;
+    margin: 0;
+}
+
+.lab-history-chart {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+}
+
+.lab-history-gridline {
+    stroke: var(--line-soft);
+    stroke-width: 1;
+}
+
+.lab-history-axis {
+    stroke: var(--line-strong);
+    stroke-width: 1;
+}
+
+.lab-history-tick {
+    fill: var(--text-faint);
+    font: 10px var(--mono);
+}
+
+.lab-history-line {
+    fill: none;
+    stroke-width: 2.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+}
+
+.lab-history-point {
+    stroke: var(--surface);
+    stroke-width: 1.5;
+    vector-effect: non-scaling-stroke;
+}
+
+.lab-history-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    margin: 2px 0 0 48px;
+    color: var(--text-dim);
+    font-size: 11px;
+}
+
+.lab-history-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.lab-history-legend i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+}
+
 .eval-bars {
     display: grid;
     gap: 11px;

@@ -260,6 +260,7 @@ createApp({
       sessions: [],
       classCounts: {},
       liveItems: [],
+      liveError: "",
       liveBusy: false,
       cacheClearBusy: false,
       cacheClearStatus: "",
@@ -654,6 +655,88 @@ createApp({
         { label: "Best epoch", value: training.best_epoch ?? "—" },
       ];
     },
+    modelLabHistoryCharts() {
+      const history = this.modelDiagnostics?.training?.history || [];
+      const width = 640;
+      const height = 210;
+      const plot = { left: 48, right: 628, top: 12, bottom: 178 };
+      const plotWidth = plot.right - plot.left;
+      const plotHeight = plot.bottom - plot.top;
+      const finite = value => value !== null && value !== undefined && value !== ""
+        && Number.isFinite(Number(value)) ? Number(value) : null;
+      const x = index => history.length < 2
+        ? plot.left + plotWidth / 2
+        : plot.left + (index / (history.length - 1)) * plotWidth;
+      const makeChart = ({ title, ariaLabel, series, min = 0, max = 1, tickFormat }) => {
+        const range = max - min || 1;
+        const y = value => plot.bottom - ((value - min) / range) * plotHeight;
+        const yTicks = Array.from({ length: 5 }, (_, index) => {
+          const value = min + (range * index) / 4;
+          return { y: y(value), label: tickFormat(value) };
+        });
+        const xIndexes = [...new Set([
+          0,
+          ...Array.from({ length: 5 }, (_, index) =>
+            Math.round((index * Math.max(0, history.length - 1)) / 5)),
+          Math.max(0, history.length - 1),
+        ])];
+        return {
+          title,
+          ariaLabel,
+          viewBox: `0 0 ${width} ${height}`,
+          plot,
+          yTicks,
+          xTicks: xIndexes.map(index => ({
+            x: x(index),
+            label: `E${history[index]?.epoch ?? index + 1}`,
+          })),
+          lines: series.map(item => {
+            const values = history.map((row, index) => {
+              let value = finite(row[item.field]);
+              if (value !== null && item.percent && value > 1) value /= 100;
+              if (value !== null && item.ratio && value > 1) value /= 100;
+              return value === null ? null : {
+                x: x(index),
+                y: y(value),
+                value,
+                epoch: row.epoch ?? index + 1,
+              };
+            }).filter(Boolean);
+            return {
+              ...item,
+              values,
+              points: values.map(point => `${point.x},${point.y}`).join(" "),
+            };
+          }),
+        };
+      };
+      const lossValues = history.flatMap(row =>
+        [finite(row.train_loss), finite(row.val_loss)].filter(value => value !== null));
+      const lossMax = lossValues.length ? Math.max(...lossValues) * 1.08 : 1;
+      const scoreFormat = value => `${Math.round(value * 100)}%`;
+      return [
+        makeChart({
+          title: "Loss · train vs validation",
+          ariaLabel: "Training and validation loss per epoch",
+          max: lossMax || 1,
+          tickFormat: value => value.toFixed(lossMax < 2 ? 2 : 1),
+          series: [
+            { label: "Train loss", field: "train_loss", color: "#4d8ef7" },
+            { label: "Validation loss", field: "val_loss", color: "#e5a640" },
+          ],
+        }),
+        makeChart({
+          title: "Validation accuracy and macro-F1",
+          ariaLabel: "Validation accuracy and macro-F1 per epoch",
+          max: 1,
+          tickFormat: scoreFormat,
+          series: [
+            { label: "Validation accuracy", field: "val_acc", percent: true, color: "#3fbf86" },
+            { label: "Validation macro-F1", field: "val_macro_f1", ratio: true, color: "#a48bfa" },
+          ],
+        }),
+      ];
+    },
     detectionClassCounts() {
       return Object.entries(this.detectResult?.class_counts || {})
         .map(([name, count]) => ({ name, count }));
@@ -859,7 +942,6 @@ createApp({
       this.applyChartTheme();
       nextTick(() => {
         if (this.view === "dashboard") this.renderDashboardCharts(this.dashboardRuns);
-        if (this.view === "lab") this.renderModelLabCharts();
         if (this.view === "analyze" && this.analysisSubView === "live" && this.liveItems.length) {
           this.renderLiveCharts();
         }
@@ -1218,8 +1300,6 @@ createApp({
           `/api/runs/${encodeURIComponent(run)}/diagnostics`);
         if (selected !== this.selectedRun) return;
         this.modelDiagnostics = diagnostics;
-        await nextTick();
-        this.renderModelLabCharts();
       } catch (error) {
         if (selected === this.selectedRun) {
           this.modelDiagnostics = null;
@@ -1229,6 +1309,7 @@ createApp({
         if (selected === this.selectedRun) this.modelDiagnosticsBusy = false;
       }
     },
+<<<<<<< HEAD
     renderModelLabCharts() {
       if (typeof Chart === "undefined" || this.view !== "lab") return;
       const history = this.modelDiagnostics?.training?.history || [];
@@ -1289,6 +1370,8 @@ createApp({
         });
       }
     },
+=======
+>>>>>>> dc8f545 (SatSceneAgentUpdate)
     async loadAgentStatus() {
       try {
         const status = await requestJson("/api/agent/status");
@@ -1531,6 +1614,7 @@ createApp({
       const batchId = crypto.randomUUID();
       this.itemSource = "live";
       this.liveItems = [];
+      this.liveError = "";
       this.evalSummary = null;
       this.liveBusy = true;
       try {
@@ -1550,11 +1634,12 @@ createApp({
             });
             await this.loadAgentStatus();
           } catch (error) {
-            this.chatStatus = `Classification failed for ${file.name}: ${error.message}`;
+            this.liveError = `Classification failed for ${file.name}: ${error.message}`;
           }
         }
       } finally {
         this.liveBusy = false;
+        if (this.$refs.fileImage) this.$refs.fileImage.value = "";
         await this.loadStudioStorage();
       }
     },

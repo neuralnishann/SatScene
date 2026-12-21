@@ -18,7 +18,7 @@
   <title>SatScene Studio</title>
   <link id="app-favicon" rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=1.4.6">
   <link rel="stylesheet" href="/static/css/base.css?v=1.4.6">
-  <link rel="stylesheet" href="/static/css/components.css?v=1.4.6">
+  <link rel="stylesheet" href="/static/css/components.css?v=1.4.8">
   <link rel="stylesheet" href="/static/css/views.css?v=1.4.6">
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/static/css/geo.css?v=1.4.6">
@@ -410,6 +410,7 @@
                           <th>run</th>
                           <th>source</th>
                           <th>tiles</th>
+                          <th></th>
                         </tr>
                       </thead>
                       <tbody>
@@ -419,6 +420,7 @@
                           <td>{{ s.run }}</td>
                           <td class="session-raster" :title="s.raster">{{ shortRaster(s.raster) }}</td>
                           <td class="num">{{ s.n_tiles }}</td>
+                          <td><button class="link-btn" type="button" v-if="s.map_area" @click="openSavedArea(s.id)">Open</button></td>
                         </tr>
                       </tbody>
                     </table>
@@ -544,20 +546,43 @@
                     recorded epochs.
                   </p>
                   <div v-if="modelDiagnostics.training.history.length" class="lab-chart-grid">
-                    <div>
-                      <p class="label" style="margin-bottom:8px">Loss · train vs validation</p>
+                    <figure v-for="chart in modelLabHistoryCharts" :key="chart.title" class="lab-history-card">
+                      <figcaption class="label">{{ chart.title }}</figcaption>
                       <div class="chart-box chart-box--short">
-                        <canvas id="chart-lab-loss" role="img"
-                          aria-label="Training and validation loss per epoch"></canvas>
+                        <svg class="lab-history-chart" :viewBox="chart.viewBox" role="img"
+                          :aria-label="chart.ariaLabel">
+                          <g aria-hidden="true">
+                            <line v-for="tick in chart.yTicks" :key="`grid-${tick.label}`"
+                              class="lab-history-gridline" :x1="chart.plot.left" :x2="chart.plot.right"
+                              :y1="tick.y" :y2="tick.y" />
+                            <line class="lab-history-axis" :x1="chart.plot.left" :x2="chart.plot.left"
+                              :y1="chart.plot.top" :y2="chart.plot.bottom" />
+                            <line class="lab-history-axis" :x1="chart.plot.left" :x2="chart.plot.right"
+                              :y1="chart.plot.bottom" :y2="chart.plot.bottom" />
+                            <text v-for="tick in chart.yTicks" :key="`ylabel-${tick.label}`"
+                              class="lab-history-tick" :x="chart.plot.left - 8" :y="tick.y + 4"
+                              text-anchor="end">{{ tick.label }}</text>
+                            <text v-for="tick in chart.xTicks" :key="`xlabel-${tick.label}`"
+                              class="lab-history-tick" :x="tick.x" :y="chart.plot.bottom + 18"
+                              text-anchor="middle">{{ tick.label }}</text>
+                            <g v-for="line in chart.lines" :key="line.label">
+                              <polyline v-if="line.points" class="lab-history-line" :points="line.points"
+                                :stroke="line.color" />
+                              <circle v-for="point in line.values" :key="`${line.label}-${point.epoch}`"
+                                class="lab-history-point" :cx="point.x" :cy="point.y" r="3"
+                                :fill="line.color">
+                                <title>{{ line.label }} · epoch {{ point.epoch }}: {{ point.value.toFixed(3) }}</title>
+                              </circle>
+                            </g>
+                          </g>
+                        </svg>
                       </div>
-                    </div>
-                    <div>
-                      <p class="label" style="margin-bottom:8px">Validation accuracy and macro-F1</p>
-                      <div class="chart-box chart-box--short">
-                        <canvas id="chart-lab-score" role="img"
-                          aria-label="Validation accuracy and macro-F1 per epoch"></canvas>
+                      <div class="lab-history-legend" aria-hidden="true">
+                        <span v-for="line in chart.lines" :key="line.label">
+                          <i :style="{ backgroundColor: line.color }"></i>{{ line.label }}
+                        </span>
                       </div>
-                    </div>
+                    </figure>
                   </div>
                   <p v-else class="muted">No training history is recorded for this run.</p>
                 </section>
@@ -685,6 +710,7 @@
                       @change="onDropImages($event.target.files)">
                   </div>
                   <div v-if="liveBusy" class="busy-line" aria-hidden="true"></div>
+                  <p v-if="liveError" class="field-hint text-amber" role="alert">{{ liveError }}</p>
                   <p class="field-hint" v-if="itemSource === 'live' && !liveItems.length && !liveBusy">
                     Predictions are ranked with a low-confidence flag when the model is unsure.
                   </p>
@@ -1045,6 +1071,15 @@
                           <option :value="320">320 · coarse</option>
                         </select>
                       </label>
+                      <label class="field field--narrow"><span>Analysis profile</span>
+                        <select v-model="areaAnalysisProfile" aria-label="Analysis profile">
+                          <option value="general">General area summary</option>
+                          <option value="urban_infrastructure">Urban &amp; infrastructure</option>
+                          <option value="coastal_hydro">Coastal &amp; hydro</option>
+                          <option value="agriculture_vegetation">Agriculture &amp; vegetation</option>
+                          <option value="hazard">Hazard screening</option>
+                        </select>
+                      </label>
                       <label class="switch-row"><input type="checkbox" v-model="areaCountObjects">
                         <span>Count objects (vehicles, aircraft, ships…)</span></label>
                     </div>
@@ -1070,6 +1105,7 @@
                         <div class="kpi"><span>flags</span><b :class="areaFlags.length ? 'text-amber' : ''">{{ areaFlags.length }}</b></div>
                       </div>
                       <p class="label">Land-cover groups</p>
+                      <p class="metric-help">Shares reflect classified tiles, not a pixel-level land-cover segmentation.</p>
                       <div class="share-bars">
                         <div class="share-row" v-for="row in areaGroupRows" :key="row.name">
                           <span>{{ row.name }}</span>
@@ -1087,13 +1123,100 @@
                         <label class="switch-row" v-if="areaResult.area.objects?.count"><input type="checkbox" v-model="areaShowObjects"><span>Objects</span></label>
                         <input type="range" min="0" max="0.8" step="0.05" v-model.number="areaTileOpacity" aria-label="Tile opacity" v-if="areaShowTiles">
                       </div>
-                      <p class="field-hint">Imagery: {{ areaResult.area.imagery.source }} · zoom {{ areaResult.area.imagery.zoom }}</p>
+                      <p class="field-hint">Imagery: {{ areaResult.area.imagery.source }} · zoom {{ areaResult.area.imagery.zoom }}
+                        <span v-if="areaResult.area.imagery.date"> · {{ areaResult.area.imagery.date }}</span>
+                        <span v-if="areaResult.area.imagery.capture?.sensor"> · {{ areaResult.area.imagery.capture.sensor }} · {{ areaResult.area.imagery.capture.resolution_m }} m</span>
+                      </p>
                       <div class="row-actions">
                         <button class="btn btn-sm btn-ai" type="button" @click="askAreaAgent()">
                           <svg class="icon icon--sm"><use href="#i-bot" /></svg>Ask the area agent</button>
                         <a class="btn btn-sm" :href="areaResult.downloads.tiles_csv" download>Tiles CSV</a>
                         <a class="btn btn-sm" :href="areaResult.downloads.classes" download>Class GeoTIFF</a>
+                        <a class="btn btn-sm" :href="areaResult.downloads.confidence" download>Confidence GeoTIFF</a>
+                        <a class="btn btn-sm" :href="areaResult.downloads.briefing_html" download>AOI briefing</a>
+                        <a class="btn btn-sm" :href="areaResult.downloads.manifest" download>Run manifest</a>
+                        <a class="btn btn-sm" :href="'/api/sessions/' + areaResult.session_id + '/geojson'" download>Tile review GeoJSON</a>
                       </div>
+                    </section>
+
+                    <section class="panel map-card area-quality-panel" v-if="areaResult.quality">
+                      <div class="panel-head"><h3>Image and classification quality</h3>
+                        <span class="panel-meta">{{ areaResult.quality.source_tile_fetch.status === 'complete' ? 'Source fetch complete' : areaResult.quality.source_tile_fetch.status === 'partial' ? 'Partial source fetch' : 'Fetch coverage unavailable' }}</span>
+                      </div>
+                      <div class="kpi-grid kpi-grid--compact">
+                        <div class="kpi"><span>source tile fetch success</span>
+                          <b>{{ areaResult.quality.source_tile_fetch.success_share == null ? '—' : percent(areaResult.quality.source_tile_fetch.success_share, 1) }}</b>
+                          <small v-if="areaResult.quality.source_tile_fetch.requested != null">{{ areaResult.quality.source_tile_fetch.fetched }} of {{ areaResult.quality.source_tile_fetch.requested }} requests</small>
+                          <small v-else>not provided by this source</small></div>
+                        <div class="kpi"><span>mean classifier confidence</span>
+                          <b>{{ percent(areaResult.quality.classifier.mean_confidence, 1) }}</b>
+                          <small>median {{ percent(areaResult.quality.classifier.median_confidence, 1) }}</small></div>
+                        <div class="kpi"><span>tiles below model threshold</span>
+                          <b>{{ areaResult.quality.classifier.low_confidence_tiles }} / {{ areaResult.quality.classifier.tiles }}</b>
+                          <small>{{ percent(areaResult.quality.classifier.low_confidence_share, 1) }} · threshold {{ percent(areaResult.quality.classifier.threshold, 1) }}</small></div>
+                        <div class="kpi"><span>native ground resolution</span>
+                          <b>{{ areaResult.quality.native_gsd_m == null ? '—' : areaResult.quality.native_gsd_m + ' m/px' }}</b>
+                          <small>source imagery sampling</small></div>
+                      </div>
+                      <p class="metric-help">{{ areaResult.quality.source_tile_fetch.scope }}. Model confidence is a classification score; low-confidence tiles should be reviewed.</p>
+                      <p class="metric-help">{{ areaResult.quality.classification_basis }}.</p>
+                      <p class="metric-help">Session #{{ areaResult.session_id }} · checkpoint {{ areaResult.run }} · {{ areaResult.summary.model_name }}.</p>
+                    </section>
+
+                    <section class="panel map-card" v-if="areaResult.area.profile_analysis">
+                      <div class="panel-head"><h3>{{ areaResult.area.profile_analysis.title }}</h3>
+                        <span class="panel-meta">Operational profile</span></div>
+                      <p class="metric-help">{{ areaResult.area.profile_analysis.focus }}</p>
+                      <div class="kpi-grid kpi-grid--compact" v-if="areaInsightMetricRows.length">
+                        <div class="kpi" v-for="metric in areaInsightMetricRows" :key="metric.name">
+                          <span>{{ metric.name }}</span><b>{{ percent(metric.value, 1) }}</b>
+                        </div>
+                      </div>
+                      <template v-if="areaResult.area.profile_analysis.flags.length">
+                        <p class="label">Profile screening rules</p>
+                        <ul class="profile-review-list">
+                          <li v-for="(flag, index) in areaResult.area.profile_analysis.flags" :key="index">
+                            <span>{{ flag.level }}</span>{{ flag.message }}
+                          </li>
+                        </ul>
+                      </template>
+                      <template v-if="areaResult.area.profile_analysis.actions.length">
+                        <p class="label">Suggested follow-up</p>
+                        <div class="table-scroll"><table class="data-table"><thead><tr><th>Class</th><th>Tiles</th><th>Next check</th></tr></thead>
+                          <tbody><tr v-for="action in areaResult.area.profile_analysis.actions.slice(0, 6)" :key="action.class">
+                            <td>{{ action.class }} · {{ percent(action.share, 1) }}</td><td class="num">{{ action.tiles }}</td>
+                            <td>{{ action.suggested_follow_up }}</td>
+                          </tr></tbody>
+                        </table></div>
+                      </template>
+                    </section>
+
+                    <section class="panel map-card" v-if="areaReviewTile">
+                      <div class="panel-head"><h3>Review tile</h3>
+                        <span class="panel-meta">{{ percent(areaReviewTile.confidence, 1) }} confidence</span></div>
+                      <p class="field-hint">{{ areaReviewTile.predicted_class }} · {{ areaReviewTile.center_y.toFixed(5) }}, {{ areaReviewTile.center_x.toFixed(5) }}</p>
+                      <label class="field"><span>Correct class</span>
+                        <select v-model="areaReviewClass" aria-label="Corrected scene class">
+                          <option v-for="name in areaReviewClassOptions" :key="name" :value="name">{{ name }}</option>
+                        </select>
+                      </label>
+                      <label class="field"><span>Review note</span>
+                        <textarea class="input" v-model="areaReviewNote" maxlength="500" rows="2"
+                          placeholder="Optional reason or evidence"></textarea></label>
+                      <p class="metric-help" v-for="(review, index) in areaReviewTile.review_history || []" :key="'review-' + index">
+                        {{ review.created_at ? review.created_at.slice(0, 16) + ' · ' : '' }}{{ review.action }}
+                        <span v-if="review.true_class"> → {{ review.true_class }}</span>
+                        <span v-if="review.note"> · {{ review.note }}</span>
+                      </p>
+                      <div class="row-actions">
+                        <button class="btn btn-sm" type="button" :disabled="areaReviewBusy" @click="saveAreaTileReview('accept')">Accept label</button>
+                        <button class="btn btn-sm btn-primary" type="button"
+                          :disabled="areaReviewBusy || areaReviewClass === areaReviewTile.predicted_class"
+                          @click="saveAreaTileReview('correct')">Save correction</button>
+                        <button class="btn btn-sm btn-ghost" type="button" :disabled="areaReviewBusy"
+                          @click="saveAreaTileReview('reject')">Reject tile</button>
+                      </div>
+                      <p class="status-text" v-if="areaReviewStatus">{{ areaReviewStatus }}</p>
                     </section>
 
                     <section class="panel map-card" v-if="areaResult.area.objects">
@@ -1155,6 +1278,9 @@
                         title="Drag a line across the map to compare both dates" @click="compareView = 'swipe'">Swipe</button>
                     </div>
                     <label class="switch-row"><input type="checkbox" v-model="compareCountObjects"><span>Count objects on both dates</span></label>
+                    <label class="field"><span>Minimum changed pixels per confirmed tile · {{ compareMinChangePercent }}%</span>
+                      <input type="range" min="1" max="25" step="1" v-model.number="compareMinChangePercent"></label>
+                    <p class="metric-help">The selected checkpoint's confidence threshold also applies. Run the comparison again after changing this setting.</p>
                     <button class="btn btn-primary btn-block" type="button"
                       :disabled="!mapBbox || compareBusy || mapBboxTooLarge || !compareBefore" @click="compareMapDates()">
                       <svg class="icon icon--sm"><use href="#i-split" /></svg>
@@ -1194,7 +1320,7 @@
                       <div class="layer-toggles">
                         <label class="switch-row"><input type="checkbox" v-model="compareShowRegions"><span>Numbered change regions</span></label>
                         <label class="switch-row"><input type="checkbox" v-model="compareShowPixels" :disabled="compareView !== 'change'"><span>Changed pixels</span></label>
-                        <label class="switch-row"><input type="checkbox" v-model="compareShowTiles" :disabled="compareView !== 'change'"><span>Confirmed class-change tiles</span></label>
+                        <label class="switch-row"><input type="checkbox" v-model="compareShowTiles" :disabled="compareView !== 'change'" @change="compareCityTilesOnly = false"><span>{{ compareCityTilesOnly ? 'Confirmed City-transition tiles only' : 'Confirmed class-change tiles' }}</span></label>
                       </div>
                       <label class="field" v-if="compareView === 'change' && compareShowPixels"><span>Changed-pixel opacity</span>
                         <input type="range" min="0" max="1" step="0.05" v-model.number="changeOpacity"></label>
@@ -1203,6 +1329,75 @@
                           <svg class="icon icon--sm"><use href="#i-bot" /></svg>Ask the change agent</button>
                         <button class="btn btn-ghost btn-sm" type="button" @click="clearCompareResult()">New comparison</button>
                       </div>
+                    </section>
+
+                    <section class="panel map-card urban-growth-panel" v-if="compareResult.urban_growth">
+                      <div class="panel-head">
+                        <div><h3>Urban growth monitoring</h3>
+                          <p class="metric-help">Candidate surface signals and confident transitions into the City class, reported separately.</p></div>
+                        <span class="panel-meta">{{ compareResult.urban_growth.status === 'screening_evidence' ? 'Screening evidence found' : 'No signal detected' }}</span>
+                      </div>
+                      <div class="kpi-grid kpi-grid--compact">
+                        <div class="kpi"><span>candidate bright surface</span>
+                          <b>{{ compareResult.urban_growth.candidate_bright_surface_km2 == null ? '—' : km2(compareResult.urban_growth.candidate_bright_surface_km2) }}</b>
+                          <small>{{ percent(compareResult.urban_growth.candidate_bright_surface_share, 1) }} of AOI</small></div>
+                        <div class="kpi"><span>candidate vegetation loss</span>
+                          <b>{{ compareResult.urban_growth.candidate_vegetation_loss_km2 == null ? '—' : km2(compareResult.urban_growth.candidate_vegetation_loss_km2) }}</b>
+                          <small>{{ percent(compareResult.urban_growth.candidate_vegetation_loss_share, 1) }} of AOI</small></div>
+                        <div class="kpi"><span>confirmed transitions into City</span>
+                          <b>{{ compareResult.urban_growth.confirmed_city_transition_tiles }}</b>
+                          <small>{{ percent(compareResult.urban_growth.city_transition_share_of_tiles, 1) }} of {{ compareResult.urban_growth.evaluated_tiles }} tiles
+                            <span v-if="compareResult.urban_growth.mean_city_transition_confidence != null"> · confidence {{ percent(compareResult.urban_growth.mean_city_transition_confidence, 1) }}</span></small></div>
+                      </div>
+                      <p class="metric-help" v-if="compareResult.urban_growth.unconfirmed_city_transition_tiles">
+                        {{ compareResult.urban_growth.unconfirmed_city_transition_tiles }} additional tile{{ compareResult.urban_growth.unconfirmed_city_transition_tiles === 1 ? '' : 's' }} changed to City but did not meet the confidence and pixel-change rules.
+                      </p>
+                      <template v-if="compareUrbanCandidateRegions.length">
+                        <p class="label">Candidate development areas · strongest mapped regions</p>
+                        <ol class="region-list">
+                          <li v-for="region in compareUrbanCandidateRegions" :key="'urban-' + region.id">
+                            <button type="button" class="region-row" @click="focusRegion(region)"
+                              :title="'Zoom to candidate region ' + region.id">
+                              <span class="change-pin" :style="{ '--pin': region.color }">{{ region.id }}</span>
+                              <span class="region-main"><b>{{ region.label }}</b>
+                                <span class="region-class">{{ region.meaning }}</span></span>
+                              <span class="region-area">{{ regionArea(region.area_m2) }}</span>
+                            </button>
+                          </li>
+                        </ol>
+                      </template>
+                      <template v-if="compareResult.urban_growth.city_transitions.length">
+                        <p class="label">Confirmed class transitions</p>
+                        <div class="table-scroll"><table class="data-table">
+                          <thead><tr><th>Previous class</th><th>To</th><th>Tiles</th><th>Mean confidence</th><th>Mean pixel change</th></tr></thead>
+                          <tbody><tr v-for="row in compareResult.urban_growth.city_transitions" :key="row.before_class">
+                            <td>{{ row.before_class }}</td><td>City</td><td class="num">{{ row.tiles }}</td>
+                            <td class="num">{{ percent(row.mean_confidence, 1) }}</td><td class="num">{{ percent(row.mean_pixel_change_share, 1) }}</td>
+                          </tr></tbody>
+                        </table></div>
+                        <button class="btn btn-ghost btn-sm" type="button" @click="showCityTransitionsOnMap()">
+                          Show confirmed City transitions on map
+                        </button>
+                        <div class="table-scroll" v-if="compareResult.urban_growth.city_transition_examples.length">
+                          <table class="data-table"><thead><tr><th>Example tile</th><th>Confidence</th><th>Pixel change</th><th></th></tr></thead>
+                            <tbody><tr v-for="(tile, index) in compareResult.urban_growth.city_transition_examples" :key="'city-tile-' + index">
+                              <td>{{ tile.before_class }} → City</td><td class="num">{{ percent(tile.confidence, 1) }}</td>
+                              <td class="num">{{ percent(tile.pixel_change_share, 1) }}</td>
+                              <td><button class="link-btn" type="button" @click="focusCompareTile(tile)">Locate</button></td>
+                            </tr></tbody>
+                          </table>
+                        </div>
+                      </template>
+                      <p class="metric-help" v-else>There are no confident transitions into City for these dates. Candidate brightening and vegetation loss remain separate image signals.</p>
+                      <details class="urban-growth-details">
+                        <summary>Method and interpretation</summary>
+                        <ul class="metric-help">
+                          <li v-for="note in compareResult.urban_growth.caveats" :key="note">{{ note }}</li>
+                        </ul>
+                        <p class="metric-help">Transition rule: {{ compareResult.urban_growth.provenance.city_transition_rule }}.</p>
+                        <p class="metric-help">Low-confidence tile share: {{ percent(compareResult.urban_growth.low_confidence_tile_share, 1) }}.</p>
+                        <p class="metric-help">Run: {{ compareResult.urban_growth.provenance.checkpoint }} · {{ compareResult.urban_growth.provenance.model }}</p>
+                      </details>
                     </section>
 
                     <section class="panel map-card" v-if="compareAllRegions.length">
@@ -2416,7 +2611,11 @@
   <script src="/static/vendor/chart.umd.min.js"></script>
   <script src="/static/vendor/leaflet/leaflet.js"></script>
   <script src="/static/geo-workspace.js?v=1.4.6"></script>
+<<<<<<< HEAD
   <script src="/static/app.js?v=1.4.6"></script>
+=======
+  <script src="/static/app.js?v=1.4.8"></script>
+>>>>>>> dc8f545 (SatSceneAgentUpdate)
 </body>
 
 </html>

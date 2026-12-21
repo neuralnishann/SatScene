@@ -27,9 +27,9 @@ from typing import Any
 
 import numpy as np
 
-OBJECT_WEIGHTS = Path("models/detectors/yolo11s-obb.pt")
+OBJECT_WEIGHTS = Path("models/detectors/yolo26x-obb.pt")
 OBJECT_WEIGHTS_URL = (
-    "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11s-obb.pt")
+    "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo26x-obb.pt")
 WAYBACK_CONFIG_URL = (
     "https://s3-us-west-2.amazonaws.com/config.maptiles.arcgis.com/waybackconfig.json")
 _NOMINATIM_REVERSE_URL = "https://nominatim.openstreetmap.org/reverse"

@@ -37,7 +37,7 @@ _LAST_SESSION_TILE_CAP = 400
 STUDIO_KEEP_AOI_RUNS = 3
 STUDIO_KEEP_EXPORTS = 5
 STUDIO_MAX_AGE_DAYS = 14
-_STUDIO_AOI_DIRECTORY = re.compile(r"aoi_[0-9a-f]{32}\Z")
+_STUDIO_AOI_DIRECTORY = re.compile(r"(?:aoi|area|compare)_[0-9a-f]{32}\Z")
 _STUDIO_LEGACY_AOI_FILE = re.compile(r"aoi_[0-9]{13}\.tif\Z")
 _STUDIO_EXPORT_PATTERNS = (
     "classify_*.csv",
